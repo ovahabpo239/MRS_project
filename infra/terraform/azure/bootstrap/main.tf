@@ -1,5 +1,5 @@
 # Permanent layer: everything that must survive an ephemeral teardown. It costs cents per month
-# and is applied by hand (make cloud-bootstrap), never by CI.
+# and is applied by hand (make -f ops.mk cloud-bootstrap), never by CI.
 
 provider "azurerm" {
   features {}

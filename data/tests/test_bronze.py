@@ -14,7 +14,7 @@ def test_bronze_loads_every_table_with_lineage_columns(
 ) -> None:
     counts = run_bronze(spark, sample_archive, "batch1")
 
-    assert counts == {"tracks": 6, "raw_tracks": 7, "genres": 4, "echonest": 3}
+    assert counts == {"tracks": 6, "raw_tracks": 7, "genres": 5, "echonest": 3}
     tracks = table(spark, "tracks")
     assert tracks.count() == 6
     assert {"_batch_id", "_source_file", "_ingested_at", "track_license"} <= set(tracks.columns)

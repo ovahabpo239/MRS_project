@@ -285,8 +285,11 @@ describe("password reset", () => {
 
   it("is limited per email address", async () => {
     await registerAndVerify();
+    const before = sent().length;
     for (let i = 0; i < 3; i++) expect((await requestPasswordReset(email)).ok).toBe(true);
     expect(await requestPasswordReset(email)).toEqual({ ok: false, error: "rate_limited" });
+    // Let the background token writes finish, or the next test's TRUNCATE can deadlock with them.
+    await vi.waitFor(() => expect(sent()).toHaveLength(before + 3));
   });
 
   it("does not fail the request when the mail server is down", async () => {

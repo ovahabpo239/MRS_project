@@ -31,7 +31,7 @@ services:
       timeout: 3s
       retries: 5
 
-  # Projects hub (Next.js). Not started by `make up`; use `make web-up`.
+  # Projects hub (Next.js). Not started by `make up`; use `make -f ops.mk web-up`.
   web:
     profiles: [web]
     build:

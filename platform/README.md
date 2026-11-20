@@ -37,13 +37,13 @@ Needs Docker, [kind](https://kind.sigs.k8s.io/), `kubectl` and `helm`.
 make kind-up                  # cluster "resonance", context kind-resonance
 make gitops-up                # Argo CD, then the root app of envs/local
 make k8s-ports                # Argo CD :5004, Grafana :5005, feed :5006 (Ctrl-C to stop)
-make argocd-password          # user admin
+make -f ops.mk argocd-password   # user admin
 curl localhost:5006/v1/ping
 make kind-down
 ```
 
 To try changes from a branch before merging, point the cluster at it and use a locally built
-image: `make kind-load-feed && make gitops-up REVISION=<branch>`. Run `make gitops-up` again
+image: `make -f ops.mk kind-load-feed && make gitops-up REVISION=<branch>`. Run `make gitops-up` again
 (REVISION defaults to `main`) to go back.
 
 ## dev (EKS)

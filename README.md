@@ -30,7 +30,7 @@ plumbing.
 | 5000 | Grafana | <http://localhost:5000> |
 | 5001 | Feed API | <http://localhost:5001/docs> |
 | 5002 | Prometheus | <http://localhost:5002> |
-| 5003 | Web app | <http://localhost:5003> (`make web-up`) |
+| 5003 | Web app | <http://localhost:5003> (`make -f ops.mk web-up`) |
 | 5004 | Argo CD | <http://localhost:5004> (`make k8s-ports`) |
 | 5005 | Grafana in the cluster | <http://localhost:5005> (`make k8s-ports`) |
 | 5006 | Feed API in the cluster | <http://localhost:5006/docs> (`make k8s-ports`) |

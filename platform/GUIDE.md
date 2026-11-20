@@ -195,7 +195,7 @@ Key by key:
 
 The header comment sums it up: *"only the four core components run"*: application-controller, repo-server, server, and redis.
 
-**Credentials.** The chart generates a random `admin` password in a Secret. Retrieve it with `make argocd-password` (reads `argocd-initial-admin-secret`).
+**Credentials.** The chart generates a random `admin` password in a Secret. Retrieve it with `make -f ops.mk argocd-password` (reads `argocd-initial-admin-secret`).
 
 ## 7. `envs/`: one directory per environment
 
@@ -378,7 +378,7 @@ Notes:
 
 - **`otel.endpoint`** uses the cross-namespace DNS form `service.namespace`: `otel-collector.observability`. That's how feed (namespace `resonance`) reaches the collector (namespace `observability`). Setting it to an empty string removes all the OTEL env vars from the pod, so the app runs with telemetry disabled.
 - **Memory limit but no CPU limit** is a common practice: CPU limits cause throttling even when the node has spare CPU, while exceeding a memory limit is a hard error so it deserves a ceiling. Requests (50m CPU / 128Mi) are what the scheduler uses to place the pod.
-- **`image.tag: main`** is a moving tag. With `pullPolicy: IfNotPresent` that's exactly what lets `make kind-load-feed` work (a locally built `:main` is already on the kind node, so no pull is attempted). Once CI has run, envs pin an immutable `sha-xxxxxxx` and this stops mattering.
+- **`image.tag: main`** is a moving tag. With `pullPolicy: IfNotPresent` that's exactly what lets `make -f ops.mk kind-load-feed` work (a locally built `:main` is already on the kind node, so no pull is attempted). Once CI has run, envs pin an immutable `sha-xxxxxxx` and this stops mattering.
 
 ### 9.2 [templates/_helpers.tpl](charts/feed/templates/_helpers.tpl): labels
 
@@ -572,7 +572,7 @@ Common points:
 
 ## 11. How the Makefile drives all of this
 
-Relevant section: [Makefile](../Makefile) lines ~101-158.
+Relevant sections: the Kubernetes block at the end of the [Makefile](../Makefile), plus `kind-load-feed` and `argocd-password` in [ops.mk](../ops.mk) (run as `make -f ops.mk <target>`).
 
 Variables:
 
@@ -582,7 +582,7 @@ Variables:
 | `REVISION` | `main` | Git ref the cluster follows. |
 | `ARGOCD_CHART_VERSION` | `10.10.5` | Pinned upstream chart. |
 | `KIND_CLUSTER` | `resonance` | kind cluster name. |
-| `FEED_IMAGE` | `ghcr.io/ovahabpo239/resonance-feed` | Used by `kind-load-feed`. |
+| `FEED_IMAGE` | `ghcr.io/ovahabpo239/resonance-feed` | Used by `kind-load-feed` (defined in `ops.mk`). |
 | `KUBE_CONTEXT_local` / `_dev` | `kind-resonance` / `eks-resonance-dev` | Context names; `KUBE_CONTEXT = $(KUBE_CONTEXT_$(K8S_ENV))` selects one. |
 | `KUBECTL` | `kubectl --context $(KUBE_CONTEXT)` | Every kubectl call is context-pinned, so these targets can never hit the wrong cluster by accident. |
 
@@ -590,7 +590,7 @@ Targets:
 
 - **`kind-up`**: `kind create cluster --config platform/kind/cluster.yaml`.
 - **`kind-down`**: `kind delete cluster --name resonance`.
-- **`kind-load-feed`**: builds `apps/feed/Dockerfile` locally (passing `GIT_SHA`), tags it `ghcr.io/ovahabpo239/resonance-feed:main`, and `kind load docker-image`s it into the cluster. Use it to test the chart before CI has pushed an image, or from a branch.
+- **`kind-load-feed`** (`ops.mk`): builds `apps/feed/Dockerfile` locally (passing `GIT_SHA`), tags it `ghcr.io/ovahabpo239/resonance-feed:main`, and `kind load docker-image`s it into the cluster. Use it to test the chart before CI has pushed an image, or from a branch.
 - <a id="gitops-up"></a>**`gitops-up`**:
   1. Fails fast if `K8S_ENV` isn't `local` or `dev` (empty `KUBE_CONTEXT`).
   2. `helm upgrade --install argocd ...`: installs/updates Argo CD with [argocd/values.yaml](argocd/values.yaml), waiting up to 10 min.
@@ -601,7 +601,7 @@ Targets:
   - `svc/grafana` (namespace `observability`) port 3000 → **localhost:5005**
   - `svc/feed` (namespace `resonance`) port 80 → **localhost:5006**
   Ctrl-C stops all three. Same commands on kind and EKS. These ports are part of the repo-wide plan in [docs/ports.md](../docs/ports.md) and the header of `docker-compose.yml` (5004-5006 reserved for cluster port-forwards).
-- **`argocd-password`**: decodes `argocd-initial-admin-secret` for the `admin` user.
+- **`argocd-password`** (`ops.mk`): decodes `argocd-initial-admin-secret` for the `admin` user.
 - <a id="platform-lint"></a>**`platform-lint`** (what CI runs; needs `helm` and `kubeconform`):
   1. `helm lint --strict` on both charts (`--set env=local` for the app-of-apps chart).
   2. For each env: render the app-of-apps chart with `envs/$env/apps.yaml` and the feed chart with `envs/$env/feed.yaml`, and pipe the output into `kubeconform -strict`.
@@ -642,7 +642,7 @@ make gitops-up         # 2. Argo CD installed; root applied; patched to REVISION
                        #    -> Application observability -> ns observability
                        # 4. (automatic) both sync; pods start; Services appear
 make k8s-ports         # 5. localhost:5004 Argo CD, :5005 Grafana, :5006 feed
-make argocd-password   # 6. log in to Argo CD as admin
+make -f ops.mk argocd-password   # 6. log in to Argo CD as admin
 curl localhost:5006/v1/ping
 ```
 
@@ -664,7 +664,7 @@ curl localhost:5006/v1/ping
 ### 13.4 Trying a branch without merging
 
 ```bash
-make kind-load-feed                 # build the branch's image as :main into kind
+make -f ops.mk kind-load-feed       # build the branch's image as :main into kind
 make gitops-up REVISION=my-branch   # root + children now follow my-branch
 # ...iterate, push commits to my-branch; Argo CD follows...
 make gitops-up                      # back to main

@@ -1,0 +1,29 @@
+version: 2
+
+sources:
+  - name: silver_fma
+    description: >
+      Free Music Archive metadata, typed and validated by `python -m resonance_data fma silver`
+      (Delta tables under silver/fma/, one bronze batch per build; `_batch_id` says which).
+    schema: silver_fma
+    tables:
+      - name: tracks
+        description: One row per track of tracks.csv.
+        columns:
+          - name: track_id
+            data_tests: [unique, not_null]
+      - name: track_genres
+        description: Direct genres of a track plus their ancestors (`is_direct` = tagged on the track).
+      - name: albums
+        description: The album columns of tracks.csv, one row per album.
+      - name: artists
+        description: The artist columns of tracks.csv, one row per artist.
+      - name: genres
+        description: The FMA genre tree; `parent_id` 0 means a top-level genre.
+        columns:
+          - name: genre_id
+            data_tests: [unique, not_null]
+      - name: track_audio_features
+        description: Echo Nest audio features; only a subset of the tracks has them.
+      - name: track_links
+        description: URLs and licence links from raw_tracks.csv, which has tracks that tracks.csv lacks.

@@ -54,7 +54,7 @@ CC0 = ("CC0 1.0 Universal", "zero/1.0/")
 
 # track_id, title, album_id, artist_id, subset, split, genre_top, genres, license (title, path)
 TRACKS = [
-    (2, "Food", 1, 1, "small", "training", "Hip-Hop", "[21]", BY_NC_SA),
+    (2, "Food", 1, 1, "small", "training", "Hip-Hop", "[100]", BY_NC_SA),
     (3, "Electric Ave", 1, 1, "small", "training", "Hip-Hop", "[21, 12]", BY_NC_SA),
     (10, "Rain, Rain, Go Away", 2, 2, "small", "validation", "Jazz", "[4]", BY),
     (20, 'The "Long" Night', 3, 3, "medium", "test", "Electronic", "[15]", BY),
@@ -64,12 +64,17 @@ TRACKS = [
 ARTISTS = {1: "AWOL", 2: "Night Owl Trio", 3: "Quiet Machines"}
 ALBUMS = {1: "A Way Of Life", 2: "After Hours", 3: "Longer Than Night"}
 ARTIST_BIO = {3: 'Line one.\nLine two, with a comma and "quotes".'}
+# Tags are Python list literals in the real files, so quotes switch when a tag has an apostrophe.
+TRACK_TAGS = {3: "['hip-hop', \"rock 'n' roll\"]"}
+# genre_id, #tracks, parent (0 = none), title, top_level
 GENRES = [
-    (21, 8693, 38, "Hip-Hop", 21),
+    (21, 8693, 0, "Hip-Hop", 21),
+    (100, 500, 21, "Alternative Hip-Hop", 21),
     (12, 9000, 0, "Rock", 12),
     (4, 3000, 0, "Jazz", 4),
     (15, 7000, 0, "Electronic", 15),
 ]
+PARENTS = {genre_id: parent for genre_id, _, parent, _, _ in GENRES}
 ECHONEST_TRACKS = {
     2: (0.41, 0.67, 0.63, 0.01, 0.17, 0.15, 165.9, 0.57),
     3: (0.37, 0.52, 0.81, 0.00, 0.10, 0.46, 126.9, 0.26),
@@ -79,6 +84,17 @@ ECHONEST_COLUMNS = _group(
     "audio_features",
     "acousticness danceability energy instrumentalness liveness speechiness tempo valence",
 ) + _group("temporal_features", "000 001 002")
+
+
+def genres_all(genres: str) -> str:
+    """Adds every ancestor of the track's genres, as track_genres_all does in the real file."""
+    found: list[int] = []
+    for text in genres.strip("[]").split(","):
+        genre = int(text) if text.strip() else 0
+        while genre and genre not in found:
+            found.append(genre)
+            genre = PARENTS[genre]
+    return "[" + ", ".join(map(str, sorted(found))) + "]"
 
 
 def _rows(rows: list[list[str]]) -> str:
@@ -106,7 +122,8 @@ def tracks_csv() -> str:
             ("track", "duration"): "168",
             ("track", "genre_top"): genre_top,
             ("track", "genres"): genres,
-            ("track", "genres_all"): genres,
+            ("track", "genres_all"): genres_all(genres),
+            ("track", "tags"): TRACK_TAGS.get(track_id, "[]"),
             ("track", "license"): lic[0],
             ("track", "listens"): str(1000 + track_id),
             ("track", "language_code"): "en",

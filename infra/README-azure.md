@@ -24,20 +24,20 @@ it is scaled up. B-series sizes are not allowed for AKS on this subscription.
 
 - Terraform 1.15+, Azure CLI logged in (`az login`) with Owner on the subscription
 - `kubelogin` for cluster access: `az aks install-cli`
-- Optional: `tflint` for `make cloud-lint`
+- Optional: `tflint` for `make -f ops.mk cloud-lint`
 
 ## First time per subscription
 
 ```bash
 cp infra/terraform/azure/bootstrap/terraform.tfvars.example infra/terraform/azure/bootstrap/terraform.tfvars
 # set budget_contact_emails, then:
-make cloud-bootstrap CLOUD=azure
+make -f ops.mk cloud-bootstrap CLOUD=azure
 ```
 
 The first run applies with local state, writes `infra/terraform/azure/backend.hcl` and moves the
 state into the new account (retrying while the storage role assignment takes effect). Commit
 `backend.hcl` and the `.terraform.lock.hcl` files afterwards. Later runs of
-`make cloud-bootstrap CLOUD=azure` are a plain apply against the remote state.
+`make -f ops.mk cloud-bootstrap CLOUD=azure` are a plain apply against the remote state.
 
 To let CI work, add the printed `github_variables` as **repository variables**, create a GitHub
 environment named `azure` (required reviewer, deployment branch `main`), and optionally set:
@@ -69,7 +69,7 @@ in the job summary.
 If a destroy was skipped, failed halfway or the state was lost, run:
 
 ```bash
-make cloud-nuke CLOUD=azure     # dry run first, then asks before deleting
+make -f ops.mk cloud-nuke CLOUD=azure     # dry run first, then asks before deleting
 ```
 
 It deletes every resource group tagged `project=resonance` + `lifecycle=ephemeral` (and leftover

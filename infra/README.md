@@ -36,19 +36,19 @@ USD 100 of credit that is roughly 20 full days, so tear down at the end of every
 - AWS CLI v2 configured (`aws configure`) for an IAM user or role with administrator access;
   `aws sts get-caller-identity` must work
 - `kubectl`, and `helm` for `make gitops-up`
-- Optional: `tflint` for `make cloud-lint`
+- Optional: `tflint` for `make -f ops.mk cloud-lint`
 
 ## First time per account
 
 ```bash
 cp infra/terraform/aws/bootstrap/terraform.tfvars.example infra/terraform/aws/bootstrap/terraform.tfvars
 # set budget_contact_emails, then:
-make cloud-bootstrap
+make -f ops.mk cloud-bootstrap
 ```
 
 The first run applies with local state, writes `infra/terraform/aws/backend.hcl` and moves the
 state into the new bucket. Commit `backend.hcl` and the `.terraform.lock.hcl` files afterwards.
-Later runs of `make cloud-bootstrap` are a plain apply against the remote state. AWS sends a
+Later runs of `make -f ops.mk cloud-bootstrap` are a plain apply against the remote state. AWS sends a
 confirmation email for each budget subscriber.
 
 To let CI work, add the printed `github_variables` (`AWS_ROLE_ARN`, `AWS_REGION`) as
@@ -89,7 +89,7 @@ the job summary.
 If a destroy was skipped, failed halfway or the state was lost, run:
 
 ```bash
-make cloud-nuke     # dry run first, then asks before deleting
+make -f ops.mk cloud-nuke     # dry run first, then asks before deleting
 ```
 
 AWS has no resource groups, so the script looks resources up by tag and name and deletes them in

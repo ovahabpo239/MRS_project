@@ -49,7 +49,7 @@ has no Java and about 4 GB of free RAM next to the rest of the stack.
   built, but the first build takes minutes.
 - Spark's driver is capped at 3 GB (`SPARK_DRIVER_MEMORY`), which bounds the size of single
   files that can be parsed in one go. `features.csv` (about 950 MB, 518 columns) is deferred.
-- Gold lives in a Derby metastore on a Docker volume, so `make lake-reset` removes both.
+- Gold lives in a Derby metastore on a Docker volume, so `make -f ops.mk lake-reset` removes both.
 - In the cloud the lake bucket must live in the permanent Terraform layer (ADR-0003 deferred this
   decision to Phase 1), otherwise every teardown deletes the data. That belongs to the
   cloud pass of Phase 1, not to this slice.
