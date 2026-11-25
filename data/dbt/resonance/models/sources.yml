@@ -27,3 +27,45 @@ sources:
         description: Echo Nest audio features; only a subset of the tracks has them.
       - name: track_links
         description: URLs and licence links from raw_tracks.csv, which has tracks that tracks.csv lacks.
+
+  - name: silver_musicbrainz
+    description: >
+      One MusicBrainz full export, typed and validated by `python -m resonance_data musicbrainz
+      silver` (Delta tables under silver/musicbrainz/, one dump per build; `_batch_id` names it).
+      Core entities are CC0; tags and ratings come from the derived dump (CC BY-NC-SA 3.0).
+    schema: silver_musicbrainz
+    tables:
+      - name: artists
+        description: One row per artist, with type, gender and rating resolved.
+        columns:
+          - name: artist_id
+            data_tests: [unique, not_null]
+          - name: artist_mbid
+            data_tests: [unique, not_null]
+      - name: artist_credits
+        description: The artists behind an artist credit, one row per (artist_credit_id, position).
+      - name: recordings
+        description: One row per recording, with its credit name, length and rating.
+        columns:
+          - name: recording_id
+            data_tests: [unique, not_null]
+          - name: recording_mbid
+            data_tests: [unique, not_null]
+      - name: release_groups
+        description: One row per release group, with primary and secondary types and first release date.
+        columns:
+          - name: release_group_id
+            data_tests: [unique, not_null]
+      - name: genres
+        description: The official genre list (a genre is a tag with an official name).
+        columns:
+          - name: genre_id
+            data_tests: [unique, not_null]
+      - name: tags
+        description: Every tag; `is_genre` when its name is a genre.
+      - name: artist_tags
+        description: Tag votes per artist; `count` is the net number of votes.
+      - name: recording_tags
+        description: Tag votes per recording.
+      - name: release_group_tags
+        description: Tag votes per release group.

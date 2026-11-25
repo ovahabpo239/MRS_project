@@ -2,7 +2,7 @@
 # includes for its variables (and its targets, so `make -f ops.mk up` works too).
 include Makefile
 
-.PHONY: openapi web-up web-build lake-reset data-build data-smoke data-fma-rebuild \
+.PHONY: openapi web-up web-build lake-reset data-build data-smoke data-fma-rebuild data-mb-rebuild \
 	cloud-bootstrap cloud-nuke cloud-lint kind-load-feed argocd-password
 
 CLOUDS := aws azure
@@ -36,6 +36,10 @@ data-smoke: lake-up
 # Deletes everything in the lake. Combine with SOURCE=sample for a fast run.
 data-fma-rebuild: lake-reset
 	$(MAKE) data-fma
+
+# The same check for MusicBrainz. Also wipes FMA: lake-reset deletes the whole lake.
+data-mb-rebuild: lake-reset
+	$(MAKE) data-mb
 
 # Permanent layer: state storage, CI identity, budget. Run once per account or subscription.
 cloud-bootstrap:

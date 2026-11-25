@@ -2,6 +2,7 @@
 # `make -f ops.mk <target>`.
 .PHONY: up down logs test lint fmt web-dev web-deps web-migrate web-lint web-test web-test-int \
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
+	data-mb-bronze data-mb-silver data-mb \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
@@ -91,9 +92,23 @@ data-fma-bronze: lake-up
 data-fma-silver: lake-up
 	$(DATA_RUN) data fma silver
 
-# FMA end to end: bronze, silver, then the gold marts and every dbt test.
+# FMA end to end: bronze, silver, then the FMA gold marts and their dbt tests.
 data-fma: data-fma-bronze data-fma-silver
-	$(DATA_RUN) data dbt build
+	$(DATA_RUN) data dbt build --select source:silver_fma+
+
+# Fetch a MusicBrainz full export (default: LATEST; several GB, SHA-256 verified), land it, then
+# load bronze. SOURCE=sample uses the synthetic export; DUMP=<name> picks an older export.
+data-mb-bronze: lake-up
+	$(DATA_RUN) data musicbrainz download $(if $(SOURCE),--source $(SOURCE)) $(if $(DUMP),--dump $(DUMP))
+	$(DATA_RUN) data musicbrainz bronze
+
+# Type, validate and conform the latest bronze dump into silver (silver_musicbrainz.*).
+data-mb-silver: lake-up
+	$(DATA_RUN) data musicbrainz silver
+
+# MusicBrainz end to end: bronze, silver, then the MusicBrainz gold marts and their dbt tests.
+data-mb: data-mb-bronze data-mb-silver
+	$(DATA_RUN) data dbt build --select source:silver_musicbrainz+
 
 # Cloud (infra/terraform/$(CLOUD)). AWS by default and needs `aws configure`; CLOUD=azure needs
 # `az login`. See infra/README.md (AWS) and infra/README-azure.md for the layers.
