@@ -10,6 +10,9 @@ lake and against real S3:
     LAKE_BUCKET           bucket holding bronze/, silver/ and gold/ (default lake)
     LAKE_ROOT             overrides s3a://<bucket>, e.g. file:///tmp/lake in unit tests
     SPARK_DRIVER_MEMORY   driver heap (default 3g)
+    SPARK_SHUFFLE_PARTITIONS
+                          partitions after a join or aggregation (default 8); raise it for big
+                          tables (MusicBrainz recordings) so each task fits in memory
     SPARK_METASTORE_DIR   Derby metastore directory, only used with hive=True
     SPARK_IVY_DIR         cache of the resolved Maven jars (baked into the image)
 """
@@ -43,7 +46,7 @@ def get_spark(app_name: str = "resonance-data", *, hive: bool = False) -> SparkS
         .master(os.environ.get("SPARK_MASTER", "local[*]"))
         .config("spark.driver.memory", os.environ.get("SPARK_DRIVER_MEMORY", "3g"))
         .config("spark.ui.enabled", "false")
-        .config("spark.sql.shuffle.partitions", "8")
+        .config("spark.sql.shuffle.partitions", os.environ.get("SPARK_SHUFFLE_PARTITIONS", "8"))
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config(
             "spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"

@@ -75,7 +75,7 @@ one in `musicbrainz/tables.py` is rejected instead of misread.
 
 ```bash
 make data-mb SOURCE=sample          # synthetic export, seconds
-make data-mb                        # the LATEST real export (several GB download)
+SPARK_MASTER='local[4]' SPARK_SHUFFLE_PARTITIONS=128 make data-mb   # the LATEST real export (8.3 GB, about 55 min)
 make data-mb-bronze DUMP=20261118-002316   # a specific export
 ```
 
@@ -87,8 +87,44 @@ make data-mb-bronze DUMP=20261118-002316   # a specific export
 
 `dim_mb_recording` is the catalog item ListenBrainz listens refer to (by `recording_mbid`).
 `bridge_mb_genre` keeps only official genres with net votes above zero, for artists, recordings
-and release groups (`entity_type`). The sample builds 6 models and passes 44 tests; the real
-export has not been run through yet.
+and release groups (`entity_type`).
+
+Real export (batch `20261125-002239`, schema 31), on the workstation:
+
+| Silver / gold table | Rows |
+|---|---|
+| recordings / `dim_mb_recording` | 41,116,583 |
+| artist_credits / `bridge_mb_artist_credit` | 7,435,287 |
+| release_groups / `dim_mb_release_group` | 4,666,437 |
+| artists / `dim_mb_artist` | 3,052,481 |
+| genres / `dim_mb_genre` | 2,227 |
+| tags | 247,024 |
+| artist_tags / recording_tags / release_group_tags | 790,145 / 7,423,896 / 5,048,298 |
+| `bridge_mb_genre` (artist / recording / release group rows) | 10,743,653 (488,106 / 5,633,221 / 4,622,326) |
+
+| Step | Time | Notes |
+|---|---|---|
+| download + land | 20 min | 8.3 GB at about 5 MB/s from data.metabrainz.org, SHA-256 checked |
+| bronze | 23 min | mostly single-threaded bz2 decompression of the 7.8 GB core archive |
+| silver | 6.5 min | with `SPARK_MASTER=local[4]` (see below) |
+| gold, `dbt build` (6 models, 50 tests) | 5 min | |
+
+Lake size: 7.8 GB of raw archives, 4.2 GB of bronze Delta, 8.5 GB of silver and about 4 GB of gold.
+The silver and gold figures include the earlier table versions Delta keeps until a `VACUUM`.
+
+Only 5% of recordings and 7% of artists carry a genre of their own, against 35% of release
+groups, so recording features should inherit genres from the release group and the artist.
+
+**Memory.** With `local[*]` every core runs a task, and all of them share the driver heap. On a
+20-core, 14 GB machine the recordings join (41M rows) ran out of memory with a 5 GB heap. Fewer
+tasks and smaller partitions finish quickly with the default 3 GB:
+
+```bash
+SPARK_MASTER='local[4]' SPARK_SHUFFLE_PARTITIONS=128 make data-mb-silver
+```
+
+`SPARK_DRIVER_MEMORY`, `SPARK_SHUFFLE_PARTITIONS` and `SPARK_MASTER` all pass through
+`docker-compose.yml`. Their defaults (3g, 8, `local[*]`) suit FMA and the tests.
 
 The first `docker compose --profile lake build data` takes a few minutes and produces a
 4 GB image: it contains PySpark, dbt and the Delta/S3A jars (resolved once at build time, so

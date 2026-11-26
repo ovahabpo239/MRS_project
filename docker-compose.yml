@@ -219,7 +219,11 @@ services:
       AWS_SECRET_ACCESS_KEY: resonance-local-only
       AWS_REGION: us-east-1
       LAKE_BUCKET: lake
-      SPARK_DRIVER_MEMORY: 3g
+      # Override per run for big sources, e.g. SPARK_DRIVER_MEMORY=5g make data-mb-silver
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-3g}
+      SPARK_SHUFFLE_PARTITIONS: ${SPARK_SHUFFLE_PARTITIONS:-8}
+      # Tasks running at once share the driver heap; fewer (e.g. local[8]) for big joins.
+      SPARK_MASTER: ${SPARK_MASTER:-local[*]}
       SPARK_METASTORE_DIR: /var/metastore
     volumes:
       - spark-metastore:/var/metastore
