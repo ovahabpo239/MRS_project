@@ -35,6 +35,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 # Long column lists read better as space-separated words than as 40-element list literals.
 "src/resonance_data/fma/sample.py" = ["SIM905"]
+"src/resonance_data/musicbrainz/silver.py" = ["SIM905"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["resonance_data"]

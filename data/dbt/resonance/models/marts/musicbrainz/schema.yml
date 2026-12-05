@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: dim_mb_artist
+    description: One row per MusicBrainz artist.
+    columns:
+      - name: artist_id
+        data_tests: [unique, not_null]
+      - name: artist_mbid
+        data_tests: [unique, not_null]
+      - name: name
+        data_tests: [not_null]
+
+  - name: dim_mb_recording
+    description: One row per recording, the item ListenBrainz listens refer to (by MBID).
+    columns:
+      - name: recording_id
+        data_tests: [unique, not_null]
+      - name: recording_mbid
+        data_tests: [unique, not_null]
+      - name: artist_credit_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('bridge_mb_artist_credit')
+                field: artist_credit_id
+
+  - name: dim_mb_release_group
+    description: One row per release group; `secondary_types` is empty, never null.
+    columns:
+      - name: release_group_id
+        data_tests: [unique, not_null]
+      - name: release_group_mbid
+        data_tests: [unique, not_null]
+      - name: artist_credit_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('bridge_mb_artist_credit')
+                field: artist_credit_id
+      - name: secondary_types
+        data_tests: [not_null]
+
+  - name: dim_mb_genre
+    description: The official genres; `tag_id` links a genre to its tag votes.
+    columns:
+      - name: genre_id
+        data_tests: [unique, not_null]
+      - name: name
+        data_tests: [unique, not_null]
+
+  - name: bridge_mb_artist_credit
+    description: Artist credit to artist, one row per (artist_credit_id, position).
+    columns:
+      - name: artist_credit_id
+        data_tests: [not_null]
+      - name: artist_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_mb_artist')
+                field: artist_id
+
+  - name: bridge_mb_genre
+    description: >
+      Genre votes per artist, recording or release group, one row per (entity_type, entity_id,
+      genre_id) with net votes above zero.
+    columns:
+      - name: entity_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [artist, recording, release_group]
+      - name: genre_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_mb_genre')
+                field: genre_id
+      - name: votes
+        data_tests: [not_null]

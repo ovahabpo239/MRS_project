@@ -13,7 +13,7 @@ no-attribution licence.
 
 ```bash
 # Everything in Docker (app + Postgres + Mailpit), from the repository root
-make web-up            # http://localhost:5003, emails at http://localhost:5017
+make -f ops.mk web-up  # http://localhost:5003, emails at http://localhost:5017
 
 # Or develop on the host (Node 24, see .nvmrc); starts only Postgres and Mailpit in Docker
 cd apps/web && cp .env.example .env.local && npm ci

@@ -11,9 +11,9 @@ import zipfile
 from pathlib import Path
 
 from pyspark.sql import SparkSession
-from pyspark.sql import functions as F
 
 from resonance_data.fma.csvflat import CsvSpec, flatten_csv
+from resonance_data.layers import with_lineage, write_bronze_batch
 from resonance_data.spark import lake_uri
 
 SPECS = (
@@ -53,23 +53,11 @@ def ingest_table(
         .option("multiLine", True)
         .option("escape", '"')
         .csv(f"file://{flat}")
-        .withColumn("_batch_id", F.lit(batch_id))
-        .withColumn("_source_file", F.lit(member))
-        .withColumn("_ingested_at", F.current_timestamp())
     )
-    (
-        frame.write.format("delta")
-        .mode("overwrite")
-        .option("replaceWhere", f"_batch_id = '{batch_id}'")
-        .option("mergeSchema", True)
-        .save(bronze_path(spec.table))
+    write_bronze_batch(
+        with_lineage(frame, batch_id, member), bronze_path(spec.table), batch_id, rows, spec.table
     )
     flat.unlink()
-
-    written = spark.read.format("delta").load(bronze_path(spec.table))
-    stored = written.where(F.col("_batch_id") == batch_id).count()
-    if stored != rows:
-        raise RuntimeError(f"{spec.table}: wrote {stored} rows for batch {batch_id}, read {rows}")
     return rows
 
 

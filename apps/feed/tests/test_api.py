@@ -29,7 +29,7 @@ def test_ping_reports_service_and_version(client: TestClient) -> None:
 
 
 def test_openapi_snapshot_is_current(client: TestClient) -> None:
-    """Fails when the API changed without re-running `make openapi`."""
+    """Fails when the API changed without re-running `make -f ops.mk openapi`."""
     snapshot = Path(__file__).parents[1] / "openapi.json"
     assert json.loads(snapshot.read_text()) == client.get("/openapi.json").json()
 

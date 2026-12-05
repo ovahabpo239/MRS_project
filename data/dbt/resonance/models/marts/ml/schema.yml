@@ -1,0 +1,71 @@
+version: 2
+
+models:
+  - name: split_boundaries
+    description: >
+      One row: the time cutoffs of the train / validation / test split. Derived from the 80th and
+      90th percentile of live listen times (from live_start, the dump window) unless vars
+      train_end and valid_end pin them.
+    columns:
+      - name: live_start
+        data_tests: [not_null]
+      - name: train_end
+        data_tests: [not_null]
+      - name: valid_end
+        data_tests: [not_null]
+
+  - name: training_examples
+    description: >
+      Positive implicit feedback per (split, user_id, recording_id), with cold-user, cold-item and
+      re-listen flags for sliced evaluation. tests/ml checks the split for leakage.
+    columns:
+      - name: split
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [train, valid, test]
+      - name: user_id
+        data_tests: [not_null]
+      - name: recording_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_mb_recording')
+                field: recording_id
+      - name: listen_count
+        data_tests: [not_null]
+      - name: live_listen_count
+        data_tests: [not_null]
+
+  - name: sessions
+    description: >
+      One row per listening session (gap over var session_gap_minutes, default 30, starts a new
+      one), from all listens, matched or not.
+    columns:
+      - name: session_id
+        data_tests: [not_null, unique]
+      - name: user_id
+        data_tests: [not_null]
+      - name: n_listens
+        data_tests: [not_null]
+
+  - name: user_features
+    description: >
+      One row per user with a listen in the training window; features use train listens only.
+    columns:
+      - name: user_id
+        data_tests: [not_null, unique]
+      - name: activity_level
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [light, medium, heavy]
+      - name: top_genre_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_mb_genre')
+                field: genre_id

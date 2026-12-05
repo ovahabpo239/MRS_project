@@ -17,6 +17,11 @@ COPY apps/feed/src apps/feed/src
 RUN uv sync --frozen --no-dev --no-editable --package feed
 
 FROM python:3.12-slim AS runtime
+# zlib CVE-2026-76844 / CVE-2026-85091: the base image still ships the vulnerable build.
+# Drop this once python:3.12-slim is republished with zlib1g 1.3.1-1+deb13u1 or later.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends --only-upgrade zlib1g \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build --chown=10001:10001 /app/.venv /app/.venv

@@ -10,6 +10,9 @@ lake and against real S3:
     LAKE_BUCKET           bucket holding bronze/, silver/ and gold/ (default lake)
     LAKE_ROOT             overrides s3a://<bucket>, e.g. file:///tmp/lake in unit tests
     SPARK_DRIVER_MEMORY   driver heap (default 3g)
+    SPARK_SHUFFLE_PARTITIONS
+                          partitions after a join or aggregation (default 8); raise it for big
+                          tables (MusicBrainz recordings) so each task fits in memory
     SPARK_METASTORE_DIR   Derby metastore directory, only used with hive=True
     SPARK_IVY_DIR         cache of the resolved Maven jars (baked into the image)
 """
@@ -43,7 +46,9 @@ def get_spark(app_name: str = "resonance-data", *, hive: bool = False) -> SparkS
         .master(os.environ.get("SPARK_MASTER", "local[*]"))
         .config("spark.driver.memory", os.environ.get("SPARK_DRIVER_MEMORY", "3g"))
         .config("spark.ui.enabled", "false")
-        .config("spark.sql.shuffle.partitions", "8")
+        .config("spark.sql.shuffle.partitions", os.environ.get("SPARK_SHUFFLE_PARTITIONS", "8"))
+        # Dates derived from timestamps (a listen's day) must not depend on the host's zone.
+        .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config(
             "spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"
@@ -60,6 +65,12 @@ def get_spark(app_name: str = "resonance-data", *, hive: bool = False) -> SparkS
         )
     builder = builder.config(
         "spark.hadoop.fs.s3a.endpoint.region", os.environ.get("AWS_REGION", "us-east-1")
+    ).config(
+        # Hadoop 3.5 reads through the S3 analytics accelerator by default, which keeps its own
+        # read cache. The classic stream has the simpler, well-known memory behaviour; switching
+        # did not by itself lower the peak of a dbt build (see MALLOC_ARENA_MAX in compose).
+        "spark.hadoop.fs.s3a.input.stream.type",
+        os.environ.get("S3A_INPUT_STREAM", "classic"),
     )
 
     if hive:

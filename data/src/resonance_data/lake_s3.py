@@ -40,6 +40,15 @@ class LakeStore:
     def download(self, key: str, path: Path) -> None:
         self._s3.download_file(self.bucket, key, str(path))
 
+    def list_keys(self, prefix: str) -> list[str]:
+        """Every key under prefix, sorted."""
+        keys: list[str] = []
+        for page in self._s3.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=prefix
+        ):
+            keys.extend(obj["Key"] for obj in page.get("Contents", []))
+        return sorted(keys)
+
     def ensure_bucket(self) -> None:
         try:
             self._s3.head_bucket(Bucket=self.bucket)

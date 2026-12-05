@@ -1,0 +1,96 @@
+version: 2
+
+models:
+  - name: dim_genre
+    description: The genre tree. `parent_id` is null for top-level genres.
+    columns:
+      - name: genre_id
+        data_tests: [unique, not_null]
+      - name: title
+        data_tests: [not_null]
+      - name: parent_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_genre')
+                field: genre_id
+      - name: top_level_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_genre')
+                field: genre_id
+
+  - name: dim_artist
+    columns:
+      - name: artist_id
+        data_tests: [unique, not_null]
+
+  - name: dim_album
+    columns:
+      - name: album_id
+        data_tests: [unique, not_null]
+
+  - name: dim_track
+    description: One row per track, with its licence and page links.
+    columns:
+      - name: track_id
+        data_tests: [unique, not_null]
+      - name: artist_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_artist')
+                field: artist_id
+      - name: album_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_album')
+                field: album_id
+      - name: subset
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [small, medium, large]
+      - name: split
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [training, validation, test]
+
+  - name: bridge_track_genre
+    description: Track to genre, one row per pair; `is_direct` marks genres tagged on the track.
+    columns:
+      - name: track_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_track')
+                field: track_id
+      - name: genre_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_genre')
+                field: genre_id
+
+  - name: item_features
+    description: One row per track, the item features for the recommender.
+    columns:
+      - name: track_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_track')
+                field: track_id
+      - name: listens_pct
+        data_tests: [not_null]
