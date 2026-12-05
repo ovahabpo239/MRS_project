@@ -227,6 +227,9 @@ services:
       # and pushes the host into swap; 4 is the setting the real dumps were loaded with.
       SPARK_MASTER: ${SPARK_MASTER:-local[4]}
       SPARK_METASTORE_DIR: /var/metastore
+      # glibc gives each of Spark's hundreds of threads its own malloc arena (up to 64 MB each),
+      # which kept the JVM about 1.7 GB above its heap; Hadoop sets the same for YARN containers.
+      MALLOC_ARENA_MAX: "2"
     # Hard cap, swap included: a runaway job is killed instead of swapping the whole desktop.
     # Heap (SPARK_DRIVER_MEMORY) plus about 1.5 GB of JVM overhead must fit; raise both together,
     # e.g. DATA_MEM_LIMIT=8g SPARK_DRIVER_MEMORY=5g make data-mb-silver

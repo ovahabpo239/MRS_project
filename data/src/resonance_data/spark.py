@@ -65,6 +65,12 @@ def get_spark(app_name: str = "resonance-data", *, hive: bool = False) -> SparkS
         )
     builder = builder.config(
         "spark.hadoop.fs.s3a.endpoint.region", os.environ.get("AWS_REGION", "us-east-1")
+    ).config(
+        # Hadoop 3.5 reads through the S3 analytics accelerator by default, which keeps its own
+        # read cache. The classic stream has the simpler, well-known memory behaviour; switching
+        # did not by itself lower the peak of a dbt build (see MALLOC_ARENA_MAX in compose).
+        "spark.hadoop.fs.s3a.input.stream.type",
+        os.environ.get("S3A_INPUT_STREAM", "classic"),
     )
 
     if hive:
