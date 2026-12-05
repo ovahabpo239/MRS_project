@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: bridge_fma_mb_recording
+    description: >
+      FMA track to MusicBrainz recording, one row per matched FMA track. Needs both the FMA and
+      the MusicBrainz marts. match_method / match_score: same artist and title with duration
+      within 5 s (1.0), with a duration missing on either side (0.7), or with a larger duration
+      difference (0.4), e.g. a radio edit.
+    columns:
+      - name: track_id
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_track')
+                field: track_id
+      - name: recording_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_mb_recording')
+                field: recording_id
+      - name: n_candidates
+        data_tests: [not_null]
+      - name: match_method
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [artist_title_duration, artist_title, artist_title_duration_mismatch]
+      - name: match_score
+        data_tests: [not_null]

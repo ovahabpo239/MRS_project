@@ -2,7 +2,8 @@
 # `make -f ops.mk <target>`.
 .PHONY: up down logs test lint fmt web-dev web-deps web-migrate web-lint web-test web-test-int \
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
-	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb \
+	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb data-crosswalk \
+	data-ml \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
@@ -94,7 +95,7 @@ data-fma-silver: lake-up
 
 # FMA end to end: bronze, silver, then the FMA gold marts and their dbt tests.
 data-fma: data-fma-bronze data-fma-silver
-	$(DATA_RUN) data dbt build --select source:silver_fma+
+	$(DATA_RUN) data dbt build --select source:silver_fma+ $(CROSS_SOURCE)
 
 # Fetch a MusicBrainz full export (default: LATEST; several GB, SHA-256 verified), land it, then
 # load bronze. SOURCE=sample uses the synthetic export; DUMP=<name> picks an older export.
@@ -109,7 +110,7 @@ data-mb-silver: lake-up
 # MusicBrainz end to end: bronze, silver, then the MusicBrainz gold marts and their dbt tests.
 # The ListenBrainz marts also depend on dim_mb_recording; data-lb builds those.
 data-mb: data-mb-bronze data-mb-silver
-	$(DATA_RUN) data dbt build --select source:silver_musicbrainz+ --exclude source:silver_listenbrainz+
+	$(DATA_RUN) data dbt build --select source:silver_musicbrainz+ --exclude source:silver_listenbrainz+ $(CROSS_PATHS)
 
 # Fetch the ListenBrainz incremental Spark dumps of the last DAYS dates (default 7; 0.5-1 GB a
 # day, SHA-256 verified), land the ones not landed yet, then load the new ones into bronze.
@@ -124,7 +125,24 @@ data-lb-silver: lake-up
 
 # ListenBrainz end to end. Needs the MusicBrainz gold marts (make data-mb) for the recording join.
 data-lb: data-lb-bronze data-lb-silver
-	$(DATA_RUN) data dbt build --select source:silver_listenbrainz+
+	$(DATA_RUN) data dbt build --select source:silver_listenbrainz+ $(CROSS_SOURCE)
+
+# Marts that join several sources, built after the per-source ones (data-fma, data-mb, data-lb).
+# The per-source targets leave them out, so each source still builds on its own.
+CROSS_PATHS = path:models/marts/crosswalk path:models/marts/ml
+CROSS_SOURCE = --exclude $(CROSS_PATHS)
+
+# FMA track -> MusicBrainz recording (needs data-fma and data-mb).
+data-crosswalk: lake-up
+	$(DATA_RUN) data dbt build --select path:models/marts/crosswalk
+
+# Time-split training set, user features and sessions (needs data-mb and data-lb). Pin the split
+# with VARS='{train_end: "2026-11-24 00:00:00", valid_end: "2026-11-26 00:00:00"}'.
+# Two tasks, not four: with four, sorting one heavy user's listens (983k) per task ran the 3g heap
+# out of memory; with two it peaks just under the 5g container cap (about 10 min).
+data-ml: lake-up
+	SPARK_MASTER='$(or $(SPARK_MASTER),local[2])' SPARK_SHUFFLE_PARTITIONS=$(or $(SPARK_SHUFFLE_PARTITIONS),256) \
+		$(DATA_RUN) data dbt build --select path:models/marts/ml $(if $(VARS),--vars '$(VARS)')
 
 # Cloud (infra/terraform/$(CLOUD)). AWS by default and needs `aws configure`; CLOUD=azure needs
 # `az login`. See infra/README.md (AWS) and infra/README-azure.md for the layers.

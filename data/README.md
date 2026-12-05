@@ -194,6 +194,65 @@ The first `docker compose --profile lake build data` takes a few minutes and pro
 4 GB image: it contains PySpark, dbt and the Delta/S3A jars (resolved once at build time, so
 jobs start offline). Spark's driver is capped at 3 GB (`SPARK_DRIVER_MEMORY`).
 
+## Crosswalk: FMA to MusicBrainz
+
+`make data-crosswalk` (after `data-fma` and `data-mb`) builds `bridge_fma_mb_recording`: each FMA
+track matched to a MusicBrainz recording by normalized artist and title (macro
+`normalize_name`: lowercase, a "feat." clause dropped, only letters and digits kept). When several
+recordings share the key, the closest duration wins. Measured on the real data:
+
+| match_method | FMA tracks | % of FMA |
+|---|---|---|
+| `artist_title_duration` (within 5 s, score 1.0) | 29,344 | 27.5% |
+| `artist_title_duration_mismatch` (score 0.4) | 4,365 | 4.1% |
+| `artist_title` (a duration missing, score 0.7) | 2,305 | 2.2% |
+| all | 36,014 | 33.8% |
+
+A third of FMA links to MusicBrainz, but almost none of it is listened to: 5,927 of the 34,565
+linked recordings have a ListenBrainz listen, 97,860 listens in all, against 110.8M matched listens
+(0.09%) on 4.89M recordings. So the collaborative models (spec M1-M3) learn on the MusicBrainz
+recording space, and FMA tracks are cold-start items. They reach users through audio and metadata
+similarity (the audio encoder, M4), and the 5,927 tracks with both audio and listens are the set
+to train and check that mapping on.
+
+The match is exact on the normalized key, so it misses spelling variants and accents
+("Beyoncé" vs "Beyonce"). Build time: 2.5-3 min, peak 4.6 GiB in the 5 GiB container.
+
+## ML-ready marts
+
+`make data-ml` (after `data-mb` and `data-lb`) builds the training inputs of spec 7.1 and 7.2:
+
+| Table | Grain |
+|---|---|
+| `split_boundaries` | one row: `live_start`, `train_end`, `valid_end` |
+| `training_examples` | (split, user_id, recording_id): listen counts and slicing flags |
+| `user_features` | user, from train-window listens only |
+| `sessions` | session: listens with gaps of at most 30 min (`session_gap_minutes`) |
+
+**Imported history.** The dumps of one week (Nov 18-26) hold 110.8M matched listens, but only
+8.2M were played that week. The other 93% is history that users imported that week, back to
+2005, most of it from about 1,300 users. Cutoffs taken over all listens landed a year back and put
+every live listen into test, so the cutoffs are percentiles of the live listens only. Train
+holds all imported history plus the first 80% of the live week; validation and test hold the
+last two 10% slices. `live_listen_count` separates the two, so training can drop or down-weight
+imported history without a rebuild.
+
+| split | pairs | listens | live listens | users | cold users | cold items | re-listens |
+|---|---|---|---|---|---|---|---|
+| train (to Nov 24 14:37) | 21.6M | 109.1M | 6.6M | 40,730 | - | - | - |
+| valid (to Nov 25 07:11) | 552k | 822k | 822k | 25,173 | 1.2% | 6.8% | 28.6% |
+| test (to Nov 26 00:21) | 568k | 822k | 822k | 25,339 | 1.8% | 7.5% | 26.1% |
+
+Shares are of the split's (user, recording) pairs. `tests/ml/assert_training_split_has_no_leakage`
+fails if a listen falls outside its split's window or `user_features` saw one after `train_end`.
+`user_features` has 41,884 users, 96% with a top genre; there are 8.5M sessions, median 7 listens.
+
+**Memory.** Sorting one heavy user's listens (983k) per task ran the 3g heap out of memory with
+four tasks, so `data-ml` runs two. The JVM also sat about 1.7 GB above its heap, which glibc's
+per-thread malloc arenas explain; `MALLOC_ARENA_MAX=2` (in `docker-compose.yml`) brought the
+peak from the 5 GiB cap, where the kernel killed the job, to 4.65 GiB. That is still tight:
+`DATA_MEM_LIMIT=6g` is the next step if a job is killed again. Build time: about 10 min.
+
 ## Layout
 
 | Path | Contents |
