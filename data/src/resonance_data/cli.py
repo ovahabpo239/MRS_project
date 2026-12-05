@@ -7,6 +7,10 @@ from pathlib import Path
 
 from resonance_data.fma import bronze, download, sample, silver
 from resonance_data.lake_s3 import LakeStore
+from resonance_data.listenbrainz import bronze as lb_bronze
+from resonance_data.listenbrainz import download as lb_download
+from resonance_data.listenbrainz import sample as lb_sample
+from resonance_data.listenbrainz import silver as lb_silver
 from resonance_data.musicbrainz import bronze as mb_bronze
 from resonance_data.musicbrainz import download as mb_download
 from resonance_data.musicbrainz import sample as mb_sample
@@ -105,6 +109,48 @@ def mb_silver_step(batch_id: str | None) -> int:
     return 0
 
 
+def lb_download_step(source: str, days: int, dumps: list[str], verify: bool) -> int:
+    """Fetches the incremental dumps of the last `days` dates (or the given ones) and lands them."""
+    with tempfile.TemporaryDirectory() as tmp:
+        if source == SAMPLE_SOURCE:
+            source = str(Path(tmp) / "lb_sample")
+            lb_sample.write_sample_dumps(get_spark("listenbrainz-sample"), Path(source))
+        if dumps:
+            batches = [lb_download.check_batch(dump) for dump in dumps]
+        else:
+            batches = lb_download.recent(lb_download.list_dumps(source), days)
+        print(f"{len(batches)} dumps: {', '.join(batches)}")
+        landed = lb_download.download(source, batches, Path(tmp), LakeStore(), verify)
+    print(f"landed {len(landed)} new of {len(batches)} dumps")
+    return 0
+
+
+def lb_bronze_step(batch_id: str | None) -> int:
+    """Loads one landed dump, or every landed dump not in bronze yet, into bronze."""
+    store = LakeStore()
+    spark = get_spark("listenbrainz-bronze")
+    if batch_id:
+        batches = [lb_download.check_batch(batch_id)]
+    else:
+        loaded = lb_bronze.loaded_batches(spark)
+        batches = [b for b in lb_download.landed_batches(store) if b not in loaded]
+    for batch in batches:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / lb_download.archive_name(batch)
+            store.download(lb_download.raw_key(batch), archive)
+            members = Path(tmp) / "members"
+            members.mkdir()
+            lb_bronze.run_bronze(spark, archive, batch, members)
+    print(f"bronze listenbrainz: loaded {len(batches)} dumps")
+    return 0
+
+
+def lb_silver_step() -> int:
+    """Rebuilds the ListenBrainz silver tables from every bronze batch and registers them."""
+    lb_silver.run_silver(get_spark("listenbrainz-silver", hive=True))
+    return 0
+
+
 def dbt(args: list[str]) -> int:
     """Runs dbt inside a Spark session configured by `get_spark`, so dbt reuses it."""
     from dbt.cli.main import dbtRunner
@@ -168,7 +214,42 @@ def build_parser() -> argparse.ArgumentParser:
         )
     msm = mb.add_parser("sample", help="write a tiny synthetic export (tests, CI, demos)")
     msm.add_argument("--out", required=True, help="directory to write the export root to")
+
+    lb = sub.add_parser("listenbrainz", help="ListenBrainz listens").add_subparsers(
+        dest="step", required=True
+    )
+    ldl = lb.add_parser("download", help="fetch incremental Spark dumps, verify and land them")
+    ldl.add_argument(
+        "--source",
+        default=lb_download.INCREMENTAL_URL,
+        help=f"incremental/ root (URL or local directory), or '{SAMPLE_SOURCE}'",
+    )
+    ldl.add_argument("--days", type=int, default=7, help="dates to fetch, newest first (default 7)")
+    ldl.add_argument(
+        "--dump", action="append", default=[], help="a dump, e.g. 2810-20261126-000002 (repeatable)"
+    )
+    ldl.add_argument(
+        "--no-verify", dest="verify", action="store_false", help="skip the .sha256 check"
+    )
+    lb.add_parser("bronze", help="load landed dumps that are not in bronze yet").add_argument(
+        "--batch", default=None, help="reload one dump (default: every new one)"
+    )
+    lb.add_parser("silver", help="rebuild silver from every bronze dump")
+    lsm = lb.add_parser("sample", help="write a tiny synthetic incremental root (tests, demos)")
+    lsm.add_argument("--out", required=True, help="directory to write the incremental root to")
     return parser
+
+
+def listenbrainz(args: argparse.Namespace) -> int:
+    if args.step == "download":
+        return lb_download_step(args.source, args.days, args.dump, args.verify)
+    if args.step == "sample":
+        batches = lb_sample.write_sample_dumps(get_spark("listenbrainz-sample"), Path(args.out))
+        print(f"wrote {args.out}: {', '.join(batches)}")
+        return 0
+    if args.step == "silver":
+        return lb_silver_step()
+    return lb_bronze_step(args.batch)
 
 
 def musicbrainz(args: argparse.Namespace) -> int:
@@ -191,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
         return dbt(args.dbt_args)
     if args.command == "musicbrainz":
         return musicbrainz(args)
+    if args.command == "listenbrainz":
+        return listenbrainz(args)
     if args.step == "download":
         return fma_download(args.source, args.sha1)
     if args.step == "sample":

@@ -69,3 +69,22 @@ sources:
         description: Tag votes per recording.
       - name: release_group_tags
         description: Tag votes per release group.
+
+  - name: silver_listenbrainz
+    description: >
+      ListenBrainz listens from the daily incremental Spark dumps, cleaned and deduplicated by
+      `python -m resonance_data listenbrainz silver` (Delta under silver/listenbrainz/, rebuilt
+      from every landed dump; `_batch_id` is the dump a listen came from). CC0.
+    schema: silver_listenbrainz
+    tables:
+      - name: listens
+        description: >
+          One row per (user_id, listened_at, recording_msid). `recording_mbid` is the
+          MusicBrainz recording ListenBrainz matched, NULL when there is none.
+        columns:
+          - name: user_id
+            data_tests: [not_null]
+          - name: listened_at
+            data_tests: [not_null]
+          - name: recording_msid
+            data_tests: [not_null]

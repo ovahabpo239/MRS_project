@@ -2,7 +2,7 @@
 # `make -f ops.mk <target>`.
 .PHONY: up down logs test lint fmt web-dev web-deps web-migrate web-lint web-test web-test-int \
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
-	data-mb-bronze data-mb-silver data-mb \
+	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
@@ -107,8 +107,24 @@ data-mb-silver: lake-up
 	$(DATA_RUN) data musicbrainz silver
 
 # MusicBrainz end to end: bronze, silver, then the MusicBrainz gold marts and their dbt tests.
+# The ListenBrainz marts also depend on dim_mb_recording; data-lb builds those.
 data-mb: data-mb-bronze data-mb-silver
-	$(DATA_RUN) data dbt build --select source:silver_musicbrainz+
+	$(DATA_RUN) data dbt build --select source:silver_musicbrainz+ --exclude source:silver_listenbrainz+
+
+# Fetch the ListenBrainz incremental Spark dumps of the last DAYS dates (default 7; 0.5-1 GB a
+# day, SHA-256 verified), land the ones not landed yet, then load the new ones into bronze.
+# SOURCE=sample uses the synthetic dumps; DUMP=<n-YYYYMMDD-HHMMSS> fetches one dump.
+data-lb-bronze: lake-up
+	$(DATA_RUN) data listenbrainz download $(if $(SOURCE),--source $(SOURCE)) $(if $(DAYS),--days $(DAYS)) $(if $(DUMP),--dump $(DUMP))
+	$(DATA_RUN) data listenbrainz bronze
+
+# Rebuild silver from every bronze dump (silver_listenbrainz.listens).
+data-lb-silver: lake-up
+	$(DATA_RUN) data listenbrainz silver
+
+# ListenBrainz end to end. Needs the MusicBrainz gold marts (make data-mb) for the recording join.
+data-lb: data-lb-bronze data-lb-silver
+	$(DATA_RUN) data dbt build --select source:silver_listenbrainz+
 
 # Cloud (infra/terraform/$(CLOUD)). AWS by default and needs `aws configure`; CLOUD=azure needs
 # `az login`. See infra/README.md (AWS) and infra/README-azure.md for the layers.

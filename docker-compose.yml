@@ -222,9 +222,16 @@ services:
       # Override per run for big sources, e.g. SPARK_DRIVER_MEMORY=5g make data-mb-silver
       SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-3g}
       SPARK_SHUFFLE_PARTITIONS: ${SPARK_SHUFFLE_PARTITIONS:-8}
-      # Tasks running at once share the driver heap; fewer (e.g. local[8]) for big joins.
-      SPARK_MASTER: ${SPARK_MASTER:-local[*]}
+      # Tasks running at once share the driver heap, and each also holds S3 read buffers outside
+      # it. local[*] (one task per core, 20 here) runs out of heap on MusicBrainz/ListenBrainz
+      # and pushes the host into swap; 4 is the setting the real dumps were loaded with.
+      SPARK_MASTER: ${SPARK_MASTER:-local[4]}
       SPARK_METASTORE_DIR: /var/metastore
+    # Hard cap, swap included: a runaway job is killed instead of swapping the whole desktop.
+    # Heap (SPARK_DRIVER_MEMORY) plus about 1.5 GB of JVM overhead must fit; raise both together,
+    # e.g. DATA_MEM_LIMIT=8g SPARK_DRIVER_MEMORY=5g make data-mb-silver
+    mem_limit: ${DATA_MEM_LIMIT:-5g}
+    memswap_limit: ${DATA_MEM_LIMIT:-5g}
     volumes:
       - spark-metastore:/var/metastore
       - ./data:/app

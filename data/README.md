@@ -17,6 +17,7 @@ make data-fma-silver   # type, validate and split the latest batch into silver (
 make data-dbt ARGS="build"   # gold marts + every dbt test (~1 min)
 make data-fma          # all three steps (dbt builds and tests the FMA marts only)
 make data-mb SOURCE=sample   # MusicBrainz: download, bronze, silver, gold (see below)
+make data-lb SOURCE=sample   # ListenBrainz listens; needs the MusicBrainz marts first (see below)
 make data-lint     # ruff + mypy, in the image
 make data-test     # pytest in the image; the landing test needs the lake and is skipped without it
 
@@ -124,7 +125,70 @@ SPARK_MASTER='local[4]' SPARK_SHUFFLE_PARTITIONS=128 make data-mb-silver
 ```
 
 `SPARK_DRIVER_MEMORY`, `SPARK_SHUFFLE_PARTITIONS` and `SPARK_MASTER` all pass through
-`docker-compose.yml`. Their defaults (3g, 8, `local[*]`) suit FMA and the tests.
+`docker-compose.yml`. Their defaults are 3g, 8 and `local[4]`; big sources only need more
+shuffle partitions. The `data` container is capped at `DATA_MEM_LIMIT` (default 5g, swap
+included), so a job that outgrows it is killed instead of pushing the desktop into swap. Raise
+the cap with the heap, e.g. `DATA_MEM_LIMIT=8g SPARK_DRIVER_MEMORY=5g`.
+
+## ListenBrainz tables
+
+The source is the daily [incremental dumps](https://data.metabrainz.org/pub/musicbrainz/listenbrainz/incremental/)
+(CC0). Each day has a Spark dump: a tar of parquet files with the listens submitted that day,
+already matched to MusicBrainz recordings where ListenBrainz could. The JSON listens dump of the
+same day is skipped: it carries user names and no matched MBIDs. The official "sample" dump is
+not used either: it has metadata and aggregates, but no listens.
+
+The dump's `<n>-<YYYYMMDD-HHMMSS>` is the batch id, and each archive is checked against its
+`.sha256`. Every day also has a near-empty twin dump (a one-second window, no parquet). It is
+landed and loads zero rows. The index keeps about two weeks of dumps and has no LATEST pointer,
+so the download step takes the dumps of the last `DAYS` dates. It skips dumps already landed, so
+a broken run resumes, and running it daily adds the new day.
+
+```bash
+make data-lb SOURCE=sample       # synthetic dumps, about a minute
+SPARK_MASTER='local[4]' SPARK_SHUFFLE_PARTITIONS=256 make data-lb   # the last 7 dates (5.5 GB, about 75 min)
+make data-lb-bronze DAYS=1       # just the newest date
+make data-lb-bronze DUMP=2810-20261126-000002
+```
+
+| Layer | Tables | Built by |
+|---|---|---|
+| bronze `bronze/listenbrainz/` | `listens`: the parquet columns as delivered (already typed), every dump kept | `listenbrainz/bronze.py` |
+| silver `silver/listenbrainz/`, `silver_listenbrainz.*` | `listens`: every dump, one row per (`user_id`, `listened_at`, `recording_msid`), the latest submission winning | `listenbrainz/silver.py` |
+| gold `gold/`, `gold.*` | `fact_listen` (with the matched `recording_id`), `user_item_interactions`, `item_popularity_daily` | dbt, `dbt/resonance/models/marts/listenbrainz/` |
+
+The gold marts join `dim_mb_recording`, so load MusicBrainz first. `make data-mb` leaves the
+ListenBrainz marts out, and `make data-lb` builds only them. Silver lowercases MBIDs (51 of
+132M listens had mixed-case ones) and then requires them to be UUIDs. Once real dumps are loaded,
+silver leaves out the synthetic sample's batches, so `SOURCE=sample` cannot mix into real data.
+
+Real dumps 2798 to 2811 (submitted 2026-11-19 to 2026-11-26), on the workstation:
+
+| Table | Rows |
+|---|---|
+| bronze `listens` | 132,548,905 (7 dumps with listens, 7 empty twins) |
+| silver `listens` / `fact_listen` | 131,697,751 (851,154 resubmitted duplicates dropped) |
+| `user_item_interactions` | 22,371,598 (43,018 users, 4,894,199 recordings) |
+| `item_popularity_daily` | 80,202,471 |
+
+- **Matching:** 84.7% of listens carry a recording MBID, and 84.1% match a recording in the
+  loaded MusicBrainz export. The other 753,386 MBIDs are mostly recordings merged since;
+  MusicBrainz's `recording_gid_redirect` table would recover them.
+- **Imports:** only 8.1% of the listens took place in the dump window. The rest are listening
+  histories imported that week, going back to 2005. Days before the window in
+  `item_popularity_daily` therefore undercount.
+- **Heavy users:** a few users dominate. The median user has 88 matched listens, the 90th
+  percentile 524, the top one 983,482. For popularity, `listener_count` is less skewed than
+  `listen_count`.
+
+| Step | Time | Notes |
+|---|---|---|
+| download + land + bronze | 27 min | 5.5 GB at about 5 MB/s; one archive on local disk at a time |
+| silver | 23 min | dedup window over 132M rows, `local[4]`, 256 partitions |
+| gold, `dbt build` (3 models, 17 tests) | 21 min | `fact_listen` 12 min, the aggregates 2-3 min each |
+
+Lake size: 17.6 GB under `bronze/listenbrainz/` (5.5 GB of it the raw archives), 21 GB of silver
+(including the versions a run that was cut off left behind, until a `VACUUM`), and 7 GB of gold.
 
 The first `docker compose --profile lake build data` takes a few minutes and produces a
 4 GB image: it contains PySpark, dbt and the Delta/S3A jars (resolved once at build time, so
@@ -135,12 +199,13 @@ jobs start offline). Spark's driver is capped at 3 GB (`SPARK_DRIVER_MEMORY`).
 | Path | Contents |
 |---|---|
 | `src/resonance_data/spark.py` | `get_spark()` (Delta + S3A + optional Hive metastore) and `lake_uri()` |
-| `src/resonance_data/cli.py` | `python -m resonance_data {smoke,dbt,fma,musicbrainz}` |
+| `src/resonance_data/cli.py` | `python -m resonance_data {smoke,dbt,fma,musicbrainz,listenbrainz}` |
 | `src/resonance_data/landing.py`, `layers.py` | shared by every source: fetch, verify and land raw files; bronze batch writes and strict silver typing, keys and registration |
 | `src/resonance_data/lake_s3.py` | plain S3 access (raw landing copies, test buckets) |
 | `src/resonance_data/fma/` | `download.py` (fetch, verify, land), `csvflat.py` (multi-row headers), `bronze.py`, `silver.py`, `sample.py` (synthetic archive) |
 | `src/resonance_data/packages.py` | Maven coordinates; keep `HADOOP_VERSION` equal to the Hadoop version bundled in pyspark |
 | `src/resonance_data/musicbrainz/` | `download.py` (LATEST, SHA256SUMS, land), `pgdump.py` (COPY text format), `tables.py` (columns per table), `bronze.py`, `silver.py`, `sample.py` (synthetic export) |
+| `src/resonance_data/listenbrainz/` | `download.py` (dump index, `.sha256`, land, resume), `bronze.py` (parquet schema check), `silver.py` (dedup, MBID rules), `sample.py` (synthetic dumps) |
 | `dbt/` | `profiles.yml` and the `resonance` dbt project: `models/sources.yml` (silver), `models/marts/<source>/` (gold), `tests/<source>/` (singular tests). Build one source with `--select source:silver_<source>+` |
 | `tests/` | pytest |
 

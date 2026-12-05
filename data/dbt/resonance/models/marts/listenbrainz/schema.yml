@@ -1,0 +1,44 @@
+version: 2
+
+models:
+  - name: fact_listen
+    description: >
+      One row per ListenBrainz listen, (user_id, listened_at, recording_msid) unique, with the
+      matched MusicBrainz `recording_id` or NULL.
+    columns:
+      - name: user_id
+        data_tests: [not_null]
+      - name: listened_at
+        data_tests: [not_null]
+      - name: listen_date
+        data_tests: [not_null]
+      - name: recording_msid
+        data_tests: [not_null]
+      - name: recording_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_mb_recording')
+                field: recording_id
+
+  - name: user_item_interactions
+    description: Listens per (user_id, recording_id), matched listens only.
+    columns:
+      - name: user_id
+        data_tests: [not_null]
+      - name: recording_id
+        data_tests: [not_null]
+      - name: listen_count
+        data_tests: [not_null]
+
+  - name: item_popularity_daily
+    description: Listens and distinct listeners per (listen_date, recording_id).
+    columns:
+      - name: listen_date
+        data_tests: [not_null]
+      - name: recording_id
+        data_tests: [not_null]
+      - name: listen_count
+        data_tests: [not_null]
+      - name: listener_count
+        data_tests: [not_null]
