@@ -198,17 +198,19 @@ airflow-test:
 		-m pytest --noconftest -p no:cacheprovider $(REPO_DIR)/data/tests/test_dags.py
 
 # Event streaming (docs/phase-2.md, ADR-0008): Kafka on localhost:5021, the schema registry on
-# http://localhost:5022. stream-up creates the topics and registers data/schemas (both idempotent).
-# Not part of `make up`: about 1.4 GB (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m).
+# http://localhost:5022, ingest on http://localhost:5023/docs. stream-up creates the topics and
+# registers data/schemas (both idempotent). Not part of `make up`: about 1.7 GB of caps
+# (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m, INGEST_MEM_LIMIT 256m).
 STREAM = $(COMPOSE) --profile stream
 
 stream-up:
 	$(STREAM) up -d --wait kafka karapace
 	$(STREAM) run --rm kafka-init
 	$(STREAM) run --rm schema-init
+	$(STREAM) up -d --build --wait ingest
 
 stream-down:
-	$(STREAM) stop karapace kafka
+	$(STREAM) stop ingest karapace kafka
 
 # Any kafka-*.sh tool against the broker, e.g.
 # `make kafka ARGS="kafka-console-consumer.sh --topic events.user.v1 --from-beginning"`.

@@ -11,6 +11,8 @@ infra
 platform
 ml
 data
+# Event schemas are a contract shared with the services (apps/ingest/Dockerfile).
+!data/schemas
 llm
 sim
 **/tests

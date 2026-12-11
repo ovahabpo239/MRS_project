@@ -8,9 +8,10 @@ include Makefile
 CLOUDS := aws azure
 FEED_IMAGE := ghcr.io/ovahabpo239/resonance-feed
 
-# Regenerates the feed API snapshot that apps/feed/tests/test_api.py checks against.
+# Regenerates the API snapshots the services' tests check against (apps/*/openapi.json).
 openapi:
 	uv run python -m feed.export_openapi apps/feed/openapi.json
+	uv run python -m ingest.export_openapi apps/ingest/openapi.json
 
 # The web app fully in Docker, on :5003.
 web-up:

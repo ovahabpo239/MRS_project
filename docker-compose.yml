@@ -7,7 +7,7 @@ name: resonance
 #   5010+      everything else: 5010/5011 OTLP gRPC/HTTP, 5012 Loki, 5013 Tempo,
 #              5014 Postgres, 5015 Redis, 5016/5017 Mailpit SMTP/UI, 5018 web database,
 #              5019/5020 lake S3 API/console (`--profile lake`), 5021 Kafka, 5022 schema
-#              registry (`make stream-up`)
+#              registry, 5023 event ingest (`make stream-up`)
 
 services:
   feed:
@@ -274,6 +274,40 @@ services:
       karapace:
         condition: service_healthy
     restart: "no"
+
+  # Event ingest (apps/ingest): POST /v1/events, validated, then produced to events.user.v1 as
+  # Avro. Only for trusted callers (the web app's server side): it takes user_id as given.
+  # INGEST_TOKEN, when set, is required as a bearer token. Host port 5023.
+  ingest:
+    profiles: [stream]
+    build:
+      context: .
+      dockerfile: apps/ingest/Dockerfile
+    ports:
+      - "5023:8000"
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      SCHEMA_REGISTRY_URL: http://karapace:8081
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
+      LOG_LEVEL: INFO
+    mem_limit: ${INGEST_MEM_LIMIT:-256m}
+    memswap_limit: ${INGEST_MEM_LIMIT:-256m}
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      schema-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/readyz').status != 200)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   # Local S3 for the lakehouse (bronze/silver/gold Delta tables). Same s3a:// paths as AWS, only
   # the endpoint differs. Not started by `make up`; use `make lake-up`. RustFS replaces MinIO,
