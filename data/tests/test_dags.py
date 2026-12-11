@@ -36,13 +36,13 @@ def test_dags_load_without_import_errors(bag: Any) -> None:
 def test_every_task_runs_a_make_target(bag: Any) -> None:
     """The pipeline logic stays in the repository; a task only calls make."""
     for dag_id in EXPECTED:
-        for task in bag.get_dag(dag_id).tasks:
+        for task in bag.dags[dag_id].tasks:
             assert task.bash_command.startswith("make -C "), (dag_id, task.task_id)
 
 
 def test_every_task_alerts_when_it_fails(bag: Any) -> None:
     for dag_id in EXPECTED:
-        for task in bag.get_dag(dag_id).tasks:
+        for task in bag.dags[dag_id].tasks:
             callbacks = task.on_failure_callback
             if not isinstance(callbacks, list):
                 callbacks = [callbacks]
@@ -52,10 +52,10 @@ def test_every_task_alerts_when_it_fails(bag: Any) -> None:
 
 def test_each_source_gold_triggers_the_training_sets(bag: Any) -> None:
     """The last task of each ingest DAG emits the asset build_training_sets is scheduled on."""
-    condition = bag.get_dag("build_training_sets").timetable.asset_condition
+    condition = bag.dags["build_training_sets"].timetable.asset_condition
     watched = {asset.uri for asset in condition.objects}
     emitted = set()
     for dag_id in ("ingest_fma", "ingest_musicbrainz", "ingest_listenbrainz"):
-        (last,) = bag.get_dag(dag_id).leaves
+        (last,) = bag.dags[dag_id].leaves
         emitted |= {asset.uri for asset in last.outlets}
     assert emitted == watched
