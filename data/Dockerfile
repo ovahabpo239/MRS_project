@@ -34,6 +34,7 @@ configure_spark_with_delta_pip(b, extra_packages=EXTRA_PACKAGES).getOrCreate().s
 
 COPY src ./src
 COPY dbt ./dbt
+COPY schemas ./schemas
 COPY tests ./tests
 
 # Compose bind-mounts the host's data/ over /app, which the container user cannot write to, so

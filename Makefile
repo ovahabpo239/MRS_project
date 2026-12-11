@@ -4,7 +4,7 @@
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
 	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb data-crosswalk \
 	data-ml data-freshness data-fma-gold data-mb-gold data-lb-gold airflow-up airflow-down airflow-test \
-	stream-up stream-down kafka \
+	stream-up stream-down stream-logs stream-once kafka \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
@@ -199,18 +199,28 @@ airflow-test:
 
 # Event streaming (docs/phase-2.md, ADR-0008): Kafka on localhost:5021, the schema registry on
 # http://localhost:5022, ingest on http://localhost:5023/docs. stream-up creates the topics and
-# registers data/schemas (both idempotent). Not part of `make up`: about 1.7 GB of caps
-# (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m, INGEST_MEM_LIMIT 256m).
+# registers data/schemas (both idempotent), then starts the Spark streaming job into the lake.
+# Not part of `make up`: about 4.2 GB of caps (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m,
+# INGEST_MEM_LIMIT 256m, STREAM_MEM_LIMIT 2500m).
 STREAM = $(COMPOSE) --profile stream
 
-stream-up:
+stream-up: lake-up
 	$(STREAM) up -d --wait kafka karapace
 	$(STREAM) run --rm kafka-init
 	$(STREAM) run --rm schema-init
 	$(STREAM) up -d --build --wait ingest
+	$(STREAM) up -d --build stream
 
 stream-down:
-	$(STREAM) stop ingest karapace kafka
+	$(STREAM) stop stream ingest karapace kafka
+
+# Logs of the streaming job: a progress line per query every minute.
+stream-logs:
+	$(STREAM) logs -f stream
+
+# The streaming job once over what is in the topic, then stops (backfill; also CI-sized check).
+stream-once: lake-up
+	$(STREAM) run --rm --no-deps stream stream events --once
 
 # Any kafka-*.sh tool against the broker, e.g.
 # `make kafka ARGS="kafka-console-consumer.sh --topic events.user.v1 --from-beginning"`.

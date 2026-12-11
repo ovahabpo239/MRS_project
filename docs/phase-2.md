@@ -26,7 +26,7 @@ flowchart LR
 | Event format | Avro, one topic `events.user.v1` with an `event_type` enum, keyed by `user_id` | Per-user ordering; schema evolution checked by the registry (`FULL_TRANSITIVE`: the streaming job keeps reading with the schema it started with, so old readers must handle new data too) |
 | Event ingest | New Python service `apps/ingest` (FastAPI, `confluent-kafka`) | Spec §5.1 allows Python before the Go stretch goal |
 | Stream processor | Spark Structured Streaming in a new `stream` container (data image, no Derby metastore) | Spec's stack; reuses the lake code. Writes by path so it never competes with batch jobs for the single Derby connection |
-| Duplicates and late events | `withWatermark(occurred_at, 10 min)` + `dropDuplicatesWithinWatermark(event_id)`; a Redis `SET NX` on the event id makes a replayed micro-batch a no-op | Spec §7.1: watermarks and idempotent upserts |
+| Duplicates and late events | `withWatermark(ingested_at, 10 min)` + `dropDuplicatesWithinWatermark(event_id)`; a Redis `SET NX` on the event id makes a replayed micro-batch a no-op | Spec §7.1: watermarks and idempotent upserts. The watermark is on server time: retries arrive close together, while an offline client's old `occurred_at` must not get its events dropped as late |
 | Lake sink | `foreachBatch` append to `bronze/events`, partitioned by event date, with Delta's `txnAppId`/`txnVersion` | A batch retried after a crash is not written twice |
 | UI | A `/resonance` area of `apps/web`, signed-in users only | Reuses accounts and sessions. The browser never sends a user id: the server action takes it from the session |
 

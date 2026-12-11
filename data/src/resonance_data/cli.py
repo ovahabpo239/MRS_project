@@ -251,6 +251,14 @@ def build_parser() -> argparse.ArgumentParser:
     lb.add_parser("silver", help="rebuild silver from every bronze dump")
     lsm = lb.add_parser("sample", help="write a tiny synthetic incremental root (tests, demos)")
     lsm.add_argument("--out", required=True, help="directory to write the incremental root to")
+
+    st = sub.add_parser("stream", help="streaming jobs (ADR-0008)").add_subparsers(
+        dest="job", required=True
+    )
+    ev = st.add_parser("events", help="events.user.v1 into bronze/events, until stopped")
+    ev.add_argument(
+        "--once", action="store_true", help="process what is in the topic, then stop (backfill)"
+    )
     return parser
 
 
@@ -288,6 +296,11 @@ def main(argv: list[str] | None = None) -> int:
         return musicbrainz(args)
     if args.command == "listenbrainz":
         return listenbrainz(args)
+    if args.command == "stream":
+        # Imported here: it pulls in the Avro functions, which the batch commands do not need.
+        from resonance_data.streaming import events
+
+        return events.run(once=args.once)
     if args.step == "download":
         return fma_download(args.source, args.sha1)
     if args.step == "sample":

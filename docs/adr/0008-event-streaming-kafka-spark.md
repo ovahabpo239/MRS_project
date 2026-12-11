@@ -42,7 +42,14 @@ The slice is planned in [docs/phase-2.md](../phase-2.md).
     written twice;
   - updates the features in Redis, guarded by a `SET NX` marker per event id.
   `withWatermark` plus `dropDuplicatesWithinWatermark(event_id)` drops duplicates within
-  10 minutes.
+  10 minutes. The watermark is on `ingested_at` (server time), not `occurred_at`: a retried or
+  redelivered event arrives close to the original in server time, while a client that was
+  offline sends old `occurred_at` values, and a watermark on those would drop its events as late.
+- **Rows the job cannot read are kept, not dropped.** Spark's `from_avro` takes the schema it is
+  given as the writer's schema, so the job decodes only rows with its own schema id. Rows with
+  another id, without the registry's framing, or that do not decode go raw to
+  `bronze/events_rejected` with a reason. A schema change then shows up there until the job is
+  redeployed with the new schema, instead of stopping the stream.
 
 ## Alternatives considered
 

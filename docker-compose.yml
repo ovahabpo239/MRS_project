@@ -309,6 +309,40 @@ services:
       timeout: 5s
       retries: 6
 
+  # Spark Structured Streaming: events.user.v1 into bronze/events every 5 s (ADR-0008,
+  # data/src/resonance_data/streaming/events.py). The data image, long-running, without the Derby
+  # metastore (it writes by path), so it runs next to the batch jobs. Restarts resume from the
+  # checkpoint in the lake. Needs the lake: `make stream-up` starts it.
+  stream:
+    profiles: [stream]
+    build:
+      context: data
+    command: ["stream", "events"]
+    environment:
+      S3_ENDPOINT: http://lake:9000
+      AWS_ACCESS_KEY_ID: resonance
+      AWS_SECRET_ACCESS_KEY: resonance-local-only
+      AWS_REGION: us-east-1
+      LAKE_BUCKET: lake
+      KAFKA_BOOTSTRAP: kafka:9092
+      SCHEMA_REGISTRY_URL: http://karapace:8081
+      # Small and steady: a few events per batch. Shuffle partitions also fix the number of dedup
+      # state partitions in the checkpoint; 3 matches the topic.
+      SPARK_DRIVER_MEMORY: ${STREAM_DRIVER_MEMORY:-1g}
+      SPARK_MASTER: local[2]
+      SPARK_SHUFFLE_PARTITIONS: "3"
+      MALLOC_ARENA_MAX: "2"
+    mem_limit: ${STREAM_MEM_LIMIT:-2500m}
+    memswap_limit: ${STREAM_MEM_LIMIT:-2500m}
+    volumes:
+      - ./data:/app
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      schema-init:
+        condition: service_completed_successfully
+
   # Local S3 for the lakehouse (bronze/silver/gold Delta tables). Same s3a:// paths as AWS, only
   # the endpoint differs. Not started by `make up`; use `make lake-up`. RustFS replaces MinIO,
   # which no longer publishes container images (ADR-0006).
