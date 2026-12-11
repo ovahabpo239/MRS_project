@@ -18,6 +18,9 @@ models:
     description: >
       Positive implicit feedback per (split, user_id, recording_id), with cold-user, cold-item and
       re-listen flags for sliced evaluation. tests/ml checks the split for leakage.
+    data_tests:
+      - row_count_between: # 22.7M for 7 days of dumps
+          arguments: {min_rows: 100000}
     columns:
       - name: split
         data_tests:
@@ -54,6 +57,9 @@ models:
   - name: user_features
     description: >
       One row per user with a listen in the training window; features use train listens only.
+    data_tests:
+      - row_count_between: # 41,884 for 7 days of dumps
+          arguments: {min_rows: 1000}
     columns:
       - name: user_id
         data_tests: [not_null, unique]

@@ -3,7 +3,7 @@
 .PHONY: up down logs test lint fmt web-dev web-deps web-migrate web-lint web-test web-test-int \
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
 	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb data-crosswalk \
-	data-ml \
+	data-ml data-freshness data-fma-gold data-mb-gold data-lb-gold airflow-up airflow-down airflow-test \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
@@ -83,49 +83,74 @@ data-lint:
 data-test: lake-up
 	$(DATA_RUN) --entrypoint python data -m pytest
 
+# Shuffle partitions of the big sources, the settings their real dumps load with (data/README.md);
+# SPARK_SHUFFLE_PARTITIONS overrides them. FMA keeps the compose default (8).
+MB_SPARK = SPARK_SHUFFLE_PARTITIONS=$(or $(SPARK_SHUFFLE_PARTITIONS),128)
+LB_SPARK = SPARK_SHUFFLE_PARTITIONS=$(or $(SPARK_SHUFFLE_PARTITIONS),256)
+
+# dbt --vars: VARS as given, otherwise `{sample: true}` with SOURCE=sample, which skips the
+# row-count bounds that only the real data meets.
+DBT_VARS = $(if $(VARS),--vars '$(VARS)',$(if $(filter sample,$(SOURCE)),--vars '{sample: true}'))
+
+# The download half of the data-*-bronze targets. Archives already landed are never downloaded
+# again; OFFLINE=1 skips the step altogether, so bronze loads what is landed (the latest FMA and
+# MusicBrainz batch, every ListenBrainz dump), e.g. to rebuild on a slow connection.
+DOWNLOAD = $(if $(OFFLINE),@echo "OFFLINE=1 skips:",$(DATA_RUN))
+
 # Download the real FMA metadata (342 MiB, SHA-1 verified), land it, then load bronze.
 # SOURCE=sample uses the synthetic archive (seconds); SOURCE=<zip or url> SHA1=none another one.
 data-fma-bronze: lake-up
-	$(DATA_RUN) data fma download $(if $(SOURCE),--source $(SOURCE)) $(if $(SHA1),--sha1 $(SHA1))
+	$(DOWNLOAD) data fma download $(if $(SOURCE),--source $(SOURCE)) $(if $(SHA1),--sha1 $(SHA1))
 	$(DATA_RUN) data fma bronze
 
 # Type, validate and split the latest bronze batch into silver (silver_fma.* in the metastore).
 data-fma-silver: lake-up
 	$(DATA_RUN) data fma silver
 
-# FMA end to end: bronze, silver, then the FMA gold marts and their dbt tests.
-data-fma: data-fma-bronze data-fma-silver
-	$(DATA_RUN) data dbt build --select source:silver_fma+ $(CROSS_SOURCE)
+# The FMA gold marts and their dbt tests.
+data-fma-gold: lake-up
+	$(DATA_RUN) data dbt build --select source:silver_fma+ $(CROSS_SOURCE) $(DBT_VARS)
+
+# FMA end to end: bronze, silver, gold.
+data-fma: data-fma-bronze data-fma-silver data-fma-gold
 
 # Fetch a MusicBrainz full export (default: LATEST; several GB, SHA-256 verified), land it, then
 # load bronze. SOURCE=sample uses the synthetic export; DUMP=<name> picks an older export.
 data-mb-bronze: lake-up
-	$(DATA_RUN) data musicbrainz download $(if $(SOURCE),--source $(SOURCE)) $(if $(DUMP),--dump $(DUMP))
+	$(DOWNLOAD) data musicbrainz download $(if $(SOURCE),--source $(SOURCE)) $(if $(DUMP),--dump $(DUMP))
 	$(DATA_RUN) data musicbrainz bronze
 
 # Type, validate and conform the latest bronze dump into silver (silver_musicbrainz.*).
 data-mb-silver: lake-up
-	$(DATA_RUN) data musicbrainz silver
+	$(MB_SPARK) $(DATA_RUN) data musicbrainz silver
 
-# MusicBrainz end to end: bronze, silver, then the MusicBrainz gold marts and their dbt tests.
-# The ListenBrainz marts also depend on dim_mb_recording; data-lb builds those.
-data-mb: data-mb-bronze data-mb-silver
-	$(DATA_RUN) data dbt build --select source:silver_musicbrainz+ --exclude source:silver_listenbrainz+ $(CROSS_PATHS)
+# The MusicBrainz gold marts and their dbt tests. The ListenBrainz marts also depend on
+# dim_mb_recording; data-lb-gold builds those.
+data-mb-gold: lake-up
+	$(MB_SPARK) $(DATA_RUN) data dbt build --select source:silver_musicbrainz+ \
+		--exclude source:silver_listenbrainz+ $(CROSS_PATHS) $(DBT_VARS)
+
+# MusicBrainz end to end: bronze, silver, gold.
+data-mb: data-mb-bronze data-mb-silver data-mb-gold
 
 # Fetch the ListenBrainz incremental Spark dumps of the last DAYS dates (default 7; 0.5-1 GB a
 # day, SHA-256 verified), land the ones not landed yet, then load the new ones into bronze.
 # SOURCE=sample uses the synthetic dumps; DUMP=<n-YYYYMMDD-HHMMSS> fetches one dump.
 data-lb-bronze: lake-up
-	$(DATA_RUN) data listenbrainz download $(if $(SOURCE),--source $(SOURCE)) $(if $(DAYS),--days $(DAYS)) $(if $(DUMP),--dump $(DUMP))
+	$(DOWNLOAD) data listenbrainz download $(if $(SOURCE),--source $(SOURCE)) $(if $(DAYS),--days $(DAYS)) $(if $(DUMP),--dump $(DUMP))
 	$(DATA_RUN) data listenbrainz bronze
 
 # Rebuild silver from every bronze dump (silver_listenbrainz.listens).
 data-lb-silver: lake-up
-	$(DATA_RUN) data listenbrainz silver
+	$(LB_SPARK) $(DATA_RUN) data listenbrainz silver
 
-# ListenBrainz end to end. Needs the MusicBrainz gold marts (make data-mb) for the recording join.
-data-lb: data-lb-bronze data-lb-silver
-	$(DATA_RUN) data dbt build --select source:silver_listenbrainz+ $(CROSS_SOURCE)
+# The ListenBrainz gold marts and their dbt tests. Needs the MusicBrainz gold marts (make data-mb)
+# for the recording join.
+data-lb-gold: lake-up
+	$(LB_SPARK) $(DATA_RUN) data dbt build --select source:silver_listenbrainz+ $(CROSS_SOURCE) $(DBT_VARS)
+
+# ListenBrainz end to end: bronze, silver, gold.
+data-lb: data-lb-bronze data-lb-silver data-lb-gold
 
 # Marts that join several sources, built after the per-source ones (data-fma, data-mb, data-lb).
 # The per-source targets leave them out, so each source still builds on its own.
@@ -134,7 +159,7 @@ CROSS_SOURCE = --exclude $(CROSS_PATHS)
 
 # FMA track -> MusicBrainz recording (needs data-fma and data-mb).
 data-crosswalk: lake-up
-	$(DATA_RUN) data dbt build --select path:models/marts/crosswalk
+	$(DATA_RUN) data dbt build --select path:models/marts/crosswalk $(DBT_VARS)
 
 # Time-split training set, user features and sessions (needs data-mb and data-lb). Pin the split
 # with VARS='{train_end: "2026-11-24 00:00:00", valid_end: "2026-11-26 00:00:00"}'.
@@ -142,7 +167,34 @@ data-crosswalk: lake-up
 # out of memory; with two it peaks just under the 5g container cap (about 10 min).
 data-ml: lake-up
 	SPARK_MASTER='$(or $(SPARK_MASTER),local[2])' SPARK_SHUFFLE_PARTITIONS=$(or $(SPARK_SHUFFLE_PARTITIONS),256) \
-		$(DATA_RUN) data dbt build --select path:models/marts/ml $(if $(VARS),--vars '$(VARS)')
+		$(DATA_RUN) data dbt build --select path:models/marts/ml $(DBT_VARS)
+
+# How old the loaded MusicBrainz export and the newest ListenBrainz listen are (thresholds in
+# dbt/resonance/models/sources.yml). Fails when a source is past its error threshold.
+data-freshness: lake-up
+	$(DATA_RUN) data dbt source freshness
+
+# Airflow (ADR-0007), UI on http://localhost:5007; DAGs in data/dags/, created paused. Its tasks
+# run the data-* targets above through the host's Docker, one at a time. Not part of `make up`:
+# it holds about 1 GB (capped at AIRFLOW_MEM_LIMIT, default 1500m) on top of the Spark jobs.
+# The repo is mounted at its host path and the container joins the Docker socket's group; its
+# compose plugin is built at the host's version (data/airflow/Dockerfile says why).
+export REPO_DIR := $(CURDIR)
+export DOCKER_GID := $(shell stat -c %g /var/run/docker.sock 2>/dev/null)
+export AIRFLOW_COMPOSE_VERSION := $(shell docker compose version --short 2>/dev/null)
+AIRFLOW = $(COMPOSE) --profile airflow
+
+airflow-up: lake-up
+	$(AIRFLOW) up -d --build --wait airflow
+
+airflow-down:
+	$(AIRFLOW) stop airflow
+
+# The DAG import test (data/tests/test_dags.py) in the Airflow image; needs neither the lake nor a
+# running Airflow. --noconftest: data/tests/conftest.py imports Spark, which this image lacks.
+airflow-test:
+	$(AIRFLOW) run --rm --no-deps --build --entrypoint python airflow \
+		-m pytest --noconftest -p no:cacheprovider $(REPO_DIR)/data/tests/test_dags.py
 
 # Cloud (infra/terraform/$(CLOUD)). AWS by default and needs `aws configure`; CLOUD=azure needs
 # `az login`. See infra/README.md (AWS) and infra/README-azure.md for the layers.

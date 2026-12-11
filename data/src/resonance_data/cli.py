@@ -40,13 +40,21 @@ def smoke() -> int:
 def fma_download(source: str, sha1: str) -> int:
     """Downloads (or copies) the FMA metadata archive, verifies it and lands it in the lake."""
     expected = None if sha1 == "none" else sha1
+    store = LakeStore()
+    # The batch id comes from the SHA-1, so a known archive that is landed needs no download.
+    if expected and source != SAMPLE_SOURCE:
+        batch_id = download.batch_id_for(expected)
+        if store.exists(download.raw_key(batch_id)):
+            store.put_text(download.LATEST_KEY, batch_id)
+            print(f"already landed at {download.raw_key(batch_id)}; batch_id={batch_id}")
+            return 0
     with tempfile.TemporaryDirectory() as tmp:
         if source == SAMPLE_SOURCE:
             source, expected = str(Path(tmp) / "fma_sample.zip"), None
             sample.write_sample_archive(Path(source))
         archive = Path(tmp) / download.ARCHIVE_NAME
         actual = download.fetch(source, archive, expected)
-        batch_id = download.land(archive, actual, LakeStore())
+        batch_id = download.land(archive, actual, store)
     print(f"batch_id={batch_id}")
     return 0
 
@@ -83,8 +91,14 @@ def mb_download_step(source: str, dump: str | None, verify: bool) -> int:
             source = str(Path(tmp) / "mb_sample")
             mb_sample.write_sample_dump(Path(source))
         name = mb_download.check_dump_name(dump) if dump else mb_download.latest_dump(source)
+        store = LakeStore()
+        keys = [mb_download.raw_key(name, archive) for archive in MB_ARCHIVES]
+        if all(store.exists(key) for key in keys):
+            store.put_text(mb_download.LATEST_KEY, name)
+            print(f"dump {name} already landed; batch_id={name}")
+            return 0
         paths = mb_download.fetch_dump(source, name, Path(tmp), verify)
-        batch_id = mb_download.land(paths, name, LakeStore())
+        batch_id = mb_download.land(paths, name, store)
     print(f"batch_id={batch_id}")
     return 0
 

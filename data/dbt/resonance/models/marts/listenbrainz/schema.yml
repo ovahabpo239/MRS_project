@@ -5,6 +5,12 @@ models:
     description: >
       One row per ListenBrainz listen, (user_id, listened_at, recording_msid) unique, with the
       matched MusicBrainz `recording_id` or NULL.
+    data_tests:
+      # Floor only: the count depends on how many days are loaded and on the history users
+      # imported (131.7M for 7 days, 8.2M of them live). One day has about 1.2M live listens.
+      # assert_lb_counts_reconcile catches fan-out against silver.
+      - row_count_between:
+          arguments: {min_rows: 500000}
     columns:
       - name: user_id
         data_tests: [not_null]
@@ -23,6 +29,9 @@ models:
 
   - name: user_item_interactions
     description: Listens per (user_id, recording_id), matched listens only.
+    data_tests:
+      - row_count_between: # 22.4M for 7 days
+          arguments: {min_rows: 100000}
     columns:
       - name: user_id
         data_tests: [not_null]

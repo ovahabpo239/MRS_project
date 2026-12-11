@@ -3,6 +3,10 @@ version: 2
 models:
   - name: dim_mb_artist
     description: One row per MusicBrainz artist.
+    data_tests:
+      # Row-count bounds: about 3.05M in the 2026-11 export; MusicBrainz grows a few % a year.
+      - row_count_between:
+          arguments: {min_rows: 2500000, max_rows: 5000000}
     columns:
       - name: artist_id
         data_tests: [unique, not_null]
@@ -13,6 +17,9 @@ models:
 
   - name: dim_mb_recording
     description: One row per recording, the item ListenBrainz listens refer to (by MBID).
+    data_tests:
+      - row_count_between: # 41.1M in the 2026-11 export
+          arguments: {min_rows: 35000000, max_rows: 60000000}
     columns:
       - name: recording_id
         data_tests: [unique, not_null]
@@ -45,6 +52,9 @@ models:
 
   - name: dim_mb_genre
     description: The official genres; `tag_id` links a genre to its tag votes.
+    data_tests:
+      - row_count_between: # 2,227 in the 2026-11 export
+          arguments: {min_rows: 1500, max_rows: 5000}
     columns:
       - name: genre_id
         data_tests: [unique, not_null]
@@ -68,6 +78,9 @@ models:
     description: >
       Genre votes per artist, recording or release group, one row per (entity_type, entity_id,
       genre_id) with net votes above zero.
+    data_tests:
+      - row_count_between: # 10.7M in the 2026-11 export
+          arguments: {min_rows: 8000000, max_rows: 20000000}
     columns:
       - name: entity_type
         data_tests:

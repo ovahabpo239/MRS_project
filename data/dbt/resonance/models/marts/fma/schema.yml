@@ -34,6 +34,10 @@ models:
 
   - name: dim_track
     description: One row per track, with its licence and page links.
+    data_tests:
+      # The FMA archive is fixed: 106,574 tracks.
+      - row_count_between:
+          arguments: {min_rows: 100000, max_rows: 120000}
     columns:
       - name: track_id
         data_tests: [unique, not_null]
