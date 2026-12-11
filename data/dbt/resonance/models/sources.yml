@@ -34,6 +34,13 @@ sources:
       silver` (Delta tables under silver/musicbrainz/, one dump per build; `_batch_id` names it).
       Core entities are CC0; tags and ratings come from the derived dump (CC BY-NC-SA 3.0).
     schema: silver_musicbrainz
+    # `make data-freshness`: the export date (the batch id, e.g. 20261125-002239) of the loaded
+    # dump. New exports come out twice a week; the pipeline loads one a month.
+    config:
+      loaded_at_field: "try_to_timestamp(_batch_id, 'yyyyMMdd-HHmmss')"
+      freshness:
+        warn_after: {count: 8, period: day}
+        error_after: {count: 35, period: day}
     tables:
       - name: artists
         description: One row per artist, with type, gender and rating resolved.
@@ -81,6 +88,14 @@ sources:
         description: >
           One row per (user_id, listened_at, recording_msid). `recording_mbid` is the
           MusicBrainz recording ListenBrainz matched, NULL when there is none.
+        # `make data-freshness`: the newest submission loaded. A day's dump comes out the next
+        # morning, so a daily load is never more than 2 days behind; the dump index keeps about
+        # two weeks, so after 8 days missed dumps are close to being lost for good.
+        config:
+          loaded_at_field: submitted_at
+          freshness:
+            warn_after: {count: 2, period: day}
+            error_after: {count: 8, period: day}
         columns:
           - name: user_id
             data_tests: [not_null]

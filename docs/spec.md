@@ -492,8 +492,8 @@ Effort is indicative for one person working part-time. Each phase ends with an e
 
 ### 11.1 ADRs to write (examples)
 
-1. Why a medallion lakehouse, and Delta versus Iceberg.
-2. Why Airflow (and when Dagster would win).
+1. Why a medallion lakehouse, and Delta versus Iceberg ([ADR-0006](adr/0006-medallion-lakehouse-spark-delta.md)).
+2. Why Airflow (and when Dagster would win) ([ADR-0007](adr/0007-airflow-orchestration.md)).
 3. MSK Serverless versus self-managed Kafka (Strimzi on EKS).
 4. Two-stage recommender versus a single model.
 5. pgvector versus a dedicated vector database.
