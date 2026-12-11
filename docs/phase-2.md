@@ -23,7 +23,7 @@ flowchart LR
 |---|---|---|
 | Broker | Apache Kafka 4 (KRaft, single node, `apache/kafka` image), heap 512 MB | Same protocol as MSK in the cloud; no ZooKeeper |
 | Schema registry | Karapace (Confluent-compatible API, Apache 2.0) | Clients and Spark code are the same as with Confluent's registry, at a fraction of the memory |
-| Event format | Avro, one topic `events.user.v1` with an `event_type` enum, keyed by `user_id` | Per-user ordering; schema evolution checked by the registry (`BACKWARD`) |
+| Event format | Avro, one topic `events.user.v1` with an `event_type` enum, keyed by `user_id` | Per-user ordering; schema evolution checked by the registry (`FULL_TRANSITIVE`: the streaming job keeps reading with the schema it started with, so old readers must handle new data too) |
 | Event ingest | New Python service `apps/ingest` (FastAPI, `confluent-kafka`) | Spec §5.1 allows Python before the Go stretch goal |
 | Stream processor | Spark Structured Streaming in a new `stream` container (data image, no Derby metastore) | Spec's stack; reuses the lake code. Writes by path so it never competes with batch jobs for the single Derby connection |
 | Duplicates and late events | `withWatermark(occurred_at, 10 min)` + `dropDuplicatesWithinWatermark(event_id)`; a Redis `SET NX` on the event id makes a replayed micro-batch a no-op | Spec §7.1: watermarks and idempotent upserts |

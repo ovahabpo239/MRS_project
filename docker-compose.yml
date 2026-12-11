@@ -6,7 +6,8 @@ name: resonance
 #              cluster (`make k8s-ports`): Argo CD, Grafana, feed; 5007 Airflow (`make airflow-up`)
 #   5010+      everything else: 5010/5011 OTLP gRPC/HTTP, 5012 Loki, 5013 Tempo,
 #              5014 Postgres, 5015 Redis, 5016/5017 Mailpit SMTP/UI, 5018 web database,
-#              5019/5020 lake S3 API/console (`--profile lake`)
+#              5019/5020 lake S3 API/console (`--profile lake`), 5021 Kafka, 5022 schema
+#              registry (`make stream-up`)
 
 services:
   feed:
@@ -170,6 +171,110 @@ services:
     ports:
       - "5015:6379"
 
+  # Event streaming (docs/phase-2.md, ADR-0008). Not started by `make up`; use `make stream-up`.
+  # One KRaft node (broker and controller in one process): the same protocol as MSK, no ZooKeeper.
+  # Containers connect to kafka:9092, the host to localhost:5021.
+  kafka:
+    profiles: [stream]
+    image: apache/kafka:4.4.0
+    environment:
+      CLUSTER_ID: resonance-local-kafka1
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:5021
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # One broker: internal topics cannot be replicated.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are created by kafka-init with their settings, never by a typo in a client.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "5021:9094"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    mem_limit: ${KAFKA_MEM_LIMIT:-1g}
+    memswap_limit: ${KAFKA_MEM_LIMIT:-1g}
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  # Creates the topics (idempotent) and exits. events.user.v1: keyed by user_id, so one user's
+  # events stay in order; 3 partitions let up to 3 consumers share it; 7 days of retention.
+  kafka-init:
+    profiles: [stream]
+    image: apache/kafka:4.4.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic events.user.v1 --partitions 3 --replication-factor 1
+        --config retention.ms=604800000 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic events.user.v1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
+  # Schema registry with the Confluent API (Karapace, Apache 2.0), so clients and Spark code are
+  # the same as with Confluent's. Schemas live in the `_schemas` topic. Host port 5022.
+  karapace:
+    profiles: [stream]
+    image: ghcr.io/aiven-open/karapace:6.2.4
+    entrypoint: ["python3", "-m", "karapace"]
+    environment:
+      KARAPACE_KARAPACE_REGISTRY: "true"
+      KARAPACE_BOOTSTRAP_URI: kafka:9092
+      KARAPACE_HOST: 0.0.0.0
+      KARAPACE_PORT: 8081
+      KARAPACE_ADVERTISED_HOSTNAME: karapace
+      KARAPACE_ADVERTISED_PROTOCOL: http
+      KARAPACE_CLIENT_ID: karapace-0
+      KARAPACE_GROUP_ID: karapace
+      KARAPACE_MASTER_ELIGIBILITY: "true"
+      KARAPACE_TOPIC_NAME: _schemas
+      # The default for new subjects; register.py sets FULL_TRANSITIVE on each event subject.
+      KARAPACE_COMPATIBILITY: FULL_TRANSITIVE
+      KARAPACE_LOG_LEVEL: INFO
+    ports:
+      - "5022:8081"
+    mem_limit: ${KARAPACE_MEM_LIMIT:-400m}
+    memswap_limit: ${KARAPACE_MEM_LIMIT:-400m}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8081/subjects').status != 200)"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Registers data/schemas (data/schemas/register.py, standard library only) and exits.
+  schema-init:
+    profiles: [stream]
+    image: ghcr.io/aiven-open/karapace:6.2.4
+    entrypoint: ["python3", "/schemas/register.py", "http://karapace:8081"]
+    volumes:
+      - ./data/schemas:/schemas:ro
+    depends_on:
+      karapace:
+        condition: service_healthy
+    restart: "no"
+
   # Local S3 for the lakehouse (bronze/silver/gold Delta tables). Same s3a:// paths as AWS, only
   # the endpoint differs. Not started by `make up`; use `make lake-up`. RustFS replaces MinIO,
   # which no longer publishes container images (ADR-0006).
@@ -292,6 +397,7 @@ services:
 
 volumes:
   airflow-state:
+  kafka-data:
   lake-data:
   spark-metastore:
   web-db-data:
