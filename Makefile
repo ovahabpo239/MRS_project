@@ -4,7 +4,7 @@
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
 	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb data-crosswalk \
 	data-ml data-freshness data-fma-gold data-mb-gold data-lb-gold airflow-up airflow-down airflow-test \
-	stream-up stream-down stream-logs stream-once kafka \
+	stream-up stream-down stream-logs stream-once stream-e2e catalog-seed kafka \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
@@ -197,20 +197,23 @@ airflow-test:
 
 # Event streaming (docs/phase-2.md, ADR-0008): Kafka on localhost:5021, the schema registry on
 # http://localhost:5022, ingest on http://localhost:5023/docs. stream-up creates the topics and
-# registers data/schemas (both idempotent), then starts the Spark streaming job into the lake.
-# Not part of `make up`: about 4.2 GB of caps (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m,
-# INGEST_MEM_LIMIT 256m, STREAM_MEM_LIMIT 2500m).
+# registers data/schemas (both idempotent), then starts the Spark streaming job, which writes to the
+# lake and Redis, and feed, which serves the online features on http://localhost:5001/docs.
+# Not part of `make up`: about 4.4 GB of caps (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m,
+# INGEST_MEM_LIMIT 256m, REDIS_MEM_LIMIT 256m, STREAM_MEM_LIMIT 2500m).
 STREAM = $(COMPOSE) --profile stream
 
 stream-up: lake-up
-	$(STREAM) up -d --wait kafka karapace
+	$(STREAM) up -d --wait kafka karapace redis
 	$(STREAM) run --rm kafka-init
 	$(STREAM) run --rm schema-init
 	$(STREAM) up -d --build --wait ingest
 	$(STREAM) up -d --build stream
+	$(STREAM) up -d --build --no-deps --wait feed
 
+# Leaves feed running: it also belongs to `make up`.
 stream-down:
-	$(STREAM) stop stream ingest karapace kafka
+	$(STREAM) stop stream ingest karapace kafka redis
 
 # Logs of the streaming job: a progress line per query every minute.
 stream-logs:
@@ -219,6 +222,17 @@ stream-logs:
 # The streaming job once over what is in the topic, then stops (backfill; also CI-sized check).
 stream-once: lake-up
 	$(STREAM) run --rm --no-deps stream stream events --once
+
+# The exit criterion of Phase 2: 200 events through ingest, each visible in feed in under 60 s.
+# Needs `make stream-up`. Takes about a minute and prints p50, p95 and max.
+stream-e2e:
+	python3 data/src/resonance_data/streaming/e2e.py
+
+# Copies about 500 popular FMA tracks from the gold marts (`make data-fma`) into Postgres
+# catalog.tracks, for the web app's /resonance page. Safe to repeat. LIMIT=<n> changes the number.
+catalog-seed: lake-up
+	$(COMPOSE) --profile data up -d --wait postgres
+	$(DATA_RUN) data catalog seed --limit $(or $(LIMIT),500)
 
 # Any kafka-*.sh tool against the broker, e.g.
 # `make kafka ARGS="kafka-console-consumer.sh --topic events.user.v1 --from-beginning"`.

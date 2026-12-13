@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+from fakeredis import FakeRedis
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.avro.functions import to_avro
@@ -22,6 +24,7 @@ from pyspark.sql.types import (
 )
 
 from resonance_data.streaming import events as stream
+from resonance_data.streaming.features import FeatureStore, update_from
 
 SCHEMA = stream.schema_json()
 SCHEMA_ID = 7
@@ -158,9 +161,34 @@ def test_a_replayed_batch_is_written_once(spark: SparkSession, local_lake: Path)
     events, _ = stream.decode(
         kafka_rows(spark, framed(spark, [event("e-1"), event("e-2")])), SCHEMA, SCHEMA_ID
     )
-    write = stream.append_batch(stream.events_table())
+    write = stream.write_batch(stream.events_table())
     write(events, 0)
     write(events, 0)  # the checkpoint replays batch 0 after a crash
     assert len(stored_ids(spark)) == 2
     write(events, 1)  # a new batch id is a new write
     assert len(stored_ids(spark)) == 4
+
+
+def test_features_survive_a_crash_after_the_delta_append(
+    spark: SparkSession, local_lake: Path
+) -> None:
+    events, _ = stream.decode(
+        kafka_rows(spark, framed(spark, [event("e-1"), event("e-2", event_type="like")])),
+        SCHEMA,
+        SCHEMA_ID,
+    )
+    redis: Any = FakeRedis(decode_responses=True)
+
+    def crash(_: DataFrame) -> None:
+        raise ConnectionError("redis is down")
+
+    with pytest.raises(ConnectionError):
+        stream.write_batch(stream.events_table(), crash)(events, 0)
+
+    write = stream.write_batch(stream.events_table(), update_from(FeatureStore(redis)))
+    write(events, 0)  # Delta skips the batch it has; the features are still missing
+    write(events, 0)  # and another replay changes nothing
+    assert stored_ids(spark) == ["e-1", "e-2"]
+    features = redis.hgetall("feat:user:u-1")
+    assert (features["session_plays"], features["session_likes"]) == ("1", "1")
+    assert int(features["last_event_at"]) == int(NOW.timestamp() * 1000)

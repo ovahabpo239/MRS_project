@@ -23,8 +23,8 @@ Host ports for the local stack, as defined in [docker-compose.yml](../docker-com
 | 5011 | 4318 | OTel collector | - | OTLP HTTP (accepts POST only) |
 | 5012 | 3100 | Loki | [localhost:5012/ready](http://localhost:5012/ready) | Readiness probe |
 | 5013 | 3200 | Tempo | [localhost:5013/ready](http://localhost:5013/ready) | Readiness probe |
-| 5014 | 5432 | Postgres (pgvector) | - | `--profile data` |
-| 5015 | 6379 | Redis | - | `--profile data` |
+| 5014 | 5432 | Postgres (pgvector) | - | `make catalog-seed` or `--profile data`; `catalog.tracks` |
+| 5015 | 6379 | Redis | - | `make stream-up` or `--profile data`; online features |
 | 5016 | 1025 | Mailpit | - | SMTP |
 | 5017 | 8025 | Mailpit | [localhost:5017](http://localhost:5017) | Web UI |
 | 5018 | 5432 | web-db (Postgres) | - | Web app accounts and sessions |

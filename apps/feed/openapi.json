@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "Ping": {
         "properties": {
           "message": {
@@ -36,6 +49,136 @@
         ],
         "title": "Status",
         "type": "object"
+      },
+      "UserFeatures": {
+        "properties": {
+          "last_event_at": {
+            "format": "date-time",
+            "title": "Last Event At",
+            "type": "string"
+          },
+          "last_latency_ms": {
+            "description": "From ingest accepting the newest event to its features being written.",
+            "title": "Last Latency Ms",
+            "type": "integer"
+          },
+          "last_track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Track Id"
+          },
+          "plays_1h": {
+            "description": "Plays in the last 60 minutes.",
+            "title": "Plays 1H",
+            "type": "integer"
+          },
+          "recent_track_ids": {
+            "description": "The last 20 tracks played, newest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Recent Track Ids",
+            "type": "array"
+          },
+          "session_active": {
+            "description": "False once 30 minutes have passed since the last event: the next event starts a new session, and the session_* values describe the one that ended.",
+            "title": "Session Active",
+            "type": "boolean"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_likes": {
+            "title": "Session Likes",
+            "type": "integer"
+          },
+          "session_plays": {
+            "title": "Session Plays",
+            "type": "integer"
+          },
+          "session_skips": {
+            "title": "Session Skips",
+            "type": "integer"
+          },
+          "session_started_at": {
+            "format": "date-time",
+            "title": "Session Started At",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "session_id",
+          "session_started_at",
+          "session_active",
+          "session_plays",
+          "session_skips",
+          "session_likes",
+          "last_event_at",
+          "last_track_id",
+          "recent_track_ids",
+          "plays_1h",
+          "updated_at",
+          "last_latency_ms"
+        ],
+        "title": "UserFeatures",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     }
   },
@@ -69,7 +212,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness: dependencies are reachable. No dependencies yet.",
+        "description": "Readiness: the feature store answers. Always ready when none is configured.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {
@@ -81,6 +224,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "The feature store is unreachable"
           }
         },
         "summary": "Readyz",
@@ -107,6 +260,57 @@
         "summary": "Ping",
         "tags": [
           "feed"
+        ]
+      }
+    },
+    "/v1/users/{user_id}/features": {
+      "get": {
+        "description": "The user's online features, written by the streaming job seconds after an event.",
+        "operationId": "user_features_v1_users__user_id__features_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFeatures"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No events from this user yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "The feature store is unreachable or not configured"
+          }
+        },
+        "summary": "User Features",
+        "tags": [
+          "features"
         ]
       }
     }

@@ -24,8 +24,23 @@ const serverSchema = z.object({
   MAIL_FROM: z.string().min(3).default("Alex Projects <no-reply@localhost>"),
 });
 
+// Docker Compose passes unset variables as "", which means the same as missing.
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+
+/** The Resonance backend. All optional: without it the /resonance page says it is unavailable. */
+const resonanceSchema = z.object({
+  INGEST_URL: optional(z.url()),
+  INGEST_TOKEN: optional(z.string()),
+  FEED_URL: optional(z.url()),
+  CATALOG_DATABASE_URL: optional(
+    z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL"),
+  ),
+});
+
 export type SiteEnv = z.infer<typeof siteSchema>;
 export type ServerEnv = z.infer<typeof serverSchema>;
+export type ResonanceEnv = z.infer<typeof resonanceSchema>;
 
 function parse<T extends z.ZodType>(schema: T, source: Source): z.infer<T> {
   const result = schema.safeParse(source);
@@ -43,6 +58,11 @@ export function parseSiteEnv(source: Source = process.env): SiteEnv {
 /** Database and SMTP settings. Only read at request time, so `next build` needs no secrets. */
 export function parseServerEnv(source: Source = process.env): ServerEnv {
   return parse(serverSchema, source);
+}
+
+/** Resonance backend addresses. Read at request time, like the server settings. */
+export function getResonanceEnv(source: Source = process.env): ResonanceEnv {
+  return parse(resonanceSchema, source);
 }
 
 let site: SiteEnv | undefined;

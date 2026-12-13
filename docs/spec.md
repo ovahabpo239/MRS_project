@@ -476,7 +476,7 @@ Effort is indicative for one person working part-time. Each phase ends with an e
 |---|---|---|---|
 | 0 | Walking skeleton | Repo, Terraform foundation, EKS, CI/CD, Argo CD, basic observability, one dummy service | A commit reaches the cluster and shows up in dashboards |
 | 1 | Batch data platform | Ingestion of MusicBrainz, ListenBrainz and FMA, silver and gold layers, dbt tests, Airflow DAGs | Gold marts rebuild from scratch with passing quality checks |
-| 2 | App and streaming ([plan](phase-2.md)) | Catalog, profile and event services, web UI, Kafka, CDC, online features | Click in the UI becomes an online feature in under 60 s |
+| 2 | App and streaming ([plan](phase-2.md)) | Catalog, profile and event services, web UI, Kafka, CDC, online features | Click in the UI becomes an online feature in under 60 s (met 2026-12-13; the catalog and profile services and CDC are still open) |
 | 3 | Recommender v1 | Baselines, two-tower, ranker, registry, serving, A/B framework | Beats baselines offline and is served behind a flag |
 | 4 | LLM layer | RAG, agent, MCP tools, intent fine-tune, gateway, eval harness | Golden set passes thresholds in CI |
 | 5 | MLOps automation | Drift monitors, retrain triggers, canary rollout for models | A drift alert triggers a retrain that is promoted or rejected automatically |

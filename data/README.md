@@ -340,12 +340,35 @@ writes every 5 seconds:
 - **Exactly once**: checkpoints are in `bronze/_checkpoints/<query>/v1`, and each Delta append
   carries the batch id (`txnAppId`/`txnVersion`), so a batch replayed after a crash is skipped.
   To start over from an empty checkpoint, bump `CHECKPOINT_VERSION` in `streaming/events.py`.
+- **Online features**: after the Delta append, the same batch updates the user's session and recency
+  features in Redis (`streaming/features.py`; keys in the [plan](../docs/phase-2.md)). `feed` serves
+  them on <http://localhost:5001/docs>, `GET /v1/users/{id}/features`. A replayed batch changes
+  nothing there either. Without `REDIS_URL` the job writes only the lake.
 - `make stream-logs` shows a progress line per query every minute. `make stream-once` processes
   what is in the topic and stops, for a backfill.
+- The `stream` container runs the code of the checked-out branch (it bind-mounts `data/`). On a
+  branch without the streaming code it restarts in a loop.
 
 Tried on 2026-12-11: 6 posted events, 3 of them a retry with the same ids, gave 3 rows; nothing
 was rejected. From ingest to the lake took 1.5 s with the job warm (12.7 s for events sent while
-it was starting). The job uses about 1.1 GB of its 2.5 GB cap.
+it was starting). The job used about 1.1 GB of its 2.5 GB cap.
+
+**Phase 2 exit criterion** (an event becomes an online feature in under 60 s), measured on
+2026-12-13 on the workstation while it was short of memory (5 to 7 GB in swap):
+
+| Check | Result |
+|---|---|
+| `make stream-e2e`: 200 events of 20 users at 5 per second, ingest to feed | p50 9.7 s, p95 19.5 s, max 21.4 s, none missing |
+| Play, Play and Like clicked on `/resonance`, until the panel showed all three | 9.3 s |
+| Streaming job killed with events in flight (two runs) | caught up after 27 s and 83 s, counts exact |
+
+The last row is a restart, not the criterion: starting Spark again took most of that time. With
+the job at 2.0 GB of its 2.5 GB cap, leave `STREAM_MEM_LIMIT` as it is.
+
+To try it by hand: `make stream-up catalog-seed`, `make -f ops.mk web-up`, sign in on
+<http://localhost:5003> and open `/resonance`. `make catalog-seed` copies about 500 popular FMA
+tracks from gold into Postgres `catalog.tracks` (`catalog.py`). The events of `make stream-e2e` stay
+in `bronze/events` with `client_app = 'e2e'`; filter them out of analyses.
 
 ## Storage: partitioning and compaction
 
@@ -400,7 +423,7 @@ become incremental.
 | `src/resonance_data/musicbrainz/` | `download.py` (LATEST, SHA256SUMS, land), `pgdump.py` (COPY text format), `tables.py` (columns per table), `bronze.py`, `silver.py`, `sample.py` (synthetic export) |
 | `src/resonance_data/listenbrainz/` | `download.py` (dump index, `.sha256`, land, resume), `bronze.py` (parquet schema check), `silver.py` (dedup, MBID rules), `sample.py` (synthetic dumps) |
 | `dags/`, `airflow/` | the Airflow DAGs (`lake.py`) and the Airflow image (ADR-0007) |
-| `src/resonance_data/streaming/` | `events.py`: the Kafka-to-lake streaming job (ADR-0008) |
+| `src/resonance_data/streaming/` | `events.py`: the Kafka-to-lake streaming job (ADR-0008); `features.py`: the online features it writes to Redis; `e2e.py`: the latency check |
 | `schemas/` | Avro event schemas and `register.py`, which registers them (`make stream-up`) |
 | `dbt/` | `profiles.yml` and the `resonance` dbt project: `models/sources.yml` (silver), `models/marts/<source>/` (gold), `tests/<source>/` (singular tests). Build one source with `--select source:silver_<source>+` |
 | `tests/` | pytest |

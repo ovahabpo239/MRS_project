@@ -4,7 +4,8 @@ Two streaming queries read the topic events.user.v1:
 
 - **events**: rows that decode with the schema this job was built with. Duplicates (an event id
   seen again within the watermark) are dropped, and each micro-batch is appended to
-  `bronze/events`, partitioned by `event_date`, every 5 seconds.
+  `bronze/events`, partitioned by `event_date`, every 5 seconds. The same batch then updates the
+  online features in Redis (features.py).
 - **rejected**: rows written with another schema id, without the registry's framing, or that do
   not decode. They are kept raw in `bronze/events_rejected`, so nothing is lost and one bad record
   does not stop the main query.
@@ -19,6 +20,7 @@ Delta write carries `txnAppId`/`txnVersion` (the batch id), so a replayed batch 
     KAFKA_BOOTSTRAP       broker list (default kafka:9092)
     SCHEMA_REGISTRY_URL   registry, to look up the id of the job's schema (default http://karapace:8081)
     STREAM_TRIGGER        micro-batch interval (default "5 seconds")
+    REDIS_URL             online feature store; without it only the lake is written
 """
 
 import json
@@ -35,6 +37,7 @@ from pyspark.sql.avro.functions import from_avro
 from pyspark.sql.streaming.query import StreamingQuery
 
 from resonance_data.spark import get_spark, lake_uri
+from resonance_data.streaming.features import FeatureStore, update_from
 
 log = logging.getLogger("stream.events")
 
@@ -154,29 +157,46 @@ def dedupe(events: DataFrame) -> DataFrame:
     )
 
 
-def append_batch(table: str) -> Callable[[DataFrame, int], None]:
-    """The foreachBatch function: an idempotent Delta append of one micro-batch."""
+def write_batch(
+    table: str, update_features: Callable[[DataFrame], None] | None = None
+) -> Callable[[DataFrame, int], None]:
+    """The foreachBatch function: an idempotent Delta append of one micro-batch, then the online
+    features. On a replayed batch Delta skips the append, but the features are still updated: the
+    crash may have come between the two. The feature store skips the events it has seen."""
 
     def write(batch: DataFrame, batch_id: int) -> None:
-        (
-            batch.write.format("delta")
-            .mode("append")
-            .partitionBy("event_date")
-            .option("txnAppId", APP_ID)
-            .option("txnVersion", batch_id)
-            .save(table)
-        )
+        # Two actions read the batch; without this each would run the query again from Kafka.
+        batch.persist()
+        try:
+            (
+                batch.write.format("delta")
+                .mode("append")
+                .partitionBy("event_date")
+                .option("txnAppId", APP_ID)
+                .option("txnVersion", batch_id)
+                .save(table)
+            )
+            if update_features:
+                update_features(batch)
+        finally:
+            batch.unpersist()
 
     return write
 
 
 def start_events(
-    events: DataFrame, table: str, checkpoint_dir: str, *, once: bool, trigger: str
+    events: DataFrame,
+    table: str,
+    checkpoint_dir: str,
+    *,
+    once: bool,
+    trigger: str,
+    update_features: Callable[[DataFrame], None] | None = None,
 ) -> StreamingQuery:
     writer = (
         dedupe(events)
         .writeStream.queryName("events")
-        .foreachBatch(append_batch(table))
+        .foreachBatch(write_batch(table, update_features))
         .option("checkpointLocation", checkpoint_dir)
     )
     writer = writer.trigger(availableNow=True) if once else writer.trigger(processingTime=trigger)
@@ -243,13 +263,27 @@ def run(*, once: bool) -> int:
     spark = get_spark("stream-events")
     configure(spark)
     events, rejected = decode(read_kafka(spark, bootstrap), schema, schema_id)
+    redis_url = os.environ.get("REDIS_URL")
     queries = [
-        start_events(events, events_table(), checkpoint("events"), once=once, trigger=trigger),
+        start_events(
+            events,
+            events_table(),
+            checkpoint("events"),
+            once=once,
+            trigger=trigger,
+            update_features=update_from(FeatureStore.from_url(redis_url)) if redis_url else None,
+        ),
         start_rejected(
             rejected, rejected_table(), checkpoint("events_rejected"), once=once, trigger=trigger
         ),
     ]
-    log.info("started: topic %s, schema id %s, trigger %s", TOPIC, schema_id, trigger)
+    log.info(
+        "started: topic %s, schema id %s, trigger %s, online features %s",
+        TOPIC,
+        schema_id,
+        trigger,
+        "on" if redis_url else "off (REDIS_URL is not set)",
+    )
 
     if once:
         for query in queries:

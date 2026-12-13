@@ -40,7 +40,8 @@ The slice is planned in [docs/phase-2.md](../phase-2.md).
   connection. Each micro-batch (`foreachBatch`, every 5 s) does two things:
   - appends to Delta `bronze/events` with `txnAppId`/`txnVersion`, so a retried batch is not
     written twice;
-  - updates the features in Redis, guarded by a `SET NX` marker per event id.
+  - updates the features in Redis, together with a marker per event id in one transaction, so a
+    replayed batch changes nothing.
   `withWatermark` plus `dropDuplicatesWithinWatermark(event_id)` drops duplicates within
   10 minutes. The watermark is on `ingested_at` (server time), not `occurred_at`: a retried or
   redelivered event arrives close to the original in server time, while a client that was
