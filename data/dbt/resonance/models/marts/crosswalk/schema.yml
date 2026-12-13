@@ -7,6 +7,10 @@ models:
       the MusicBrainz marts. match_method / match_score: same artist and title with duration
       within 5 s (1.0), with a duration missing on either side (0.7), or with a larger duration
       difference (0.4), e.g. a radio edit.
+    data_tests:
+      # 36,014 with the 2026-11 MusicBrainz export; a drop means the name normalization broke.
+      - row_count_between:
+          arguments: {min_rows: 25000, max_rows: 60000}
     columns:
       - name: track_id
         data_tests:

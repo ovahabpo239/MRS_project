@@ -13,6 +13,7 @@ Host ports for the local stack, as defined in [docker-compose.yml](../docker-com
 | 5004 | 80 (svc) | Argo CD | [localhost:5004](http://localhost:5004) | `make k8s-ports`, kind or EKS; user `admin`, `make -f ops.mk argocd-password` |
 | 5005 | 3000 (svc) | Grafana in the cluster | [localhost:5005](http://localhost:5005) | `make k8s-ports` |
 | 5006 | 80 (svc) | feed API in the cluster | [localhost:5006/docs](http://localhost:5006/docs) | `make k8s-ports` |
+| 5007 | 8080 | Airflow | [localhost:5007](http://localhost:5007) | `make airflow-up`; no login (local only) |
 
 ## 5010+: everything else
 

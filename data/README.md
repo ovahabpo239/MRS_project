@@ -18,13 +18,19 @@ make data-dbt ARGS="build"   # gold marts + every dbt test (~1 min)
 make data-fma          # all three steps (dbt builds and tests the FMA marts only)
 make data-mb SOURCE=sample   # MusicBrainz: download, bronze, silver, gold (see below)
 make data-lb SOURCE=sample   # ListenBrainz listens; needs the MusicBrainz marts first (see below)
+make data-crosswalk    # FMA track -> MusicBrainz recording (after data-fma and data-mb)
+make data-ml           # training split, user features, sessions (after data-mb and data-lb)
+make data-freshness    # how old the loaded MusicBrainz export and ListenBrainz listens are
 make data-lint     # ruff + mypy, in the image
 make data-test     # pytest in the image; the landing test needs the lake and is skipped without it
 
 # Occasional, from ops.mk
 make -f ops.mk data-smoke        # Spark writes a Delta table to the lake and reads it back through the metastore
-make -f ops.mk data-fma-rebuild  # wipes the lake and metastore first: the Phase 1 "rebuild from scratch" check
+make -f ops.mk data-rebuild      # wipes the lake and metastore, then every source, crosswalk and ML mart: the Phase 1 exit check
+make -f ops.mk data-fma-rebuild  # the same for FMA only
 make -f ops.mk data-mb-rebuild   # the same for MusicBrainz (also wipes FMA)
+make -f ops.mk data-lb-rebuild   # MusicBrainz and ListenBrainz
+make -f ops.mk data-vacuum       # delete silver/gold files older table versions left behind (DRY_RUN=1 counts them)
 make -f ops.mk lake-reset        # deletes the lake and the metastore (only those two volumes)
 make -f ops.mk data-build        # rebuild the data image
 ```
@@ -187,8 +193,9 @@ Real dumps 2798 to 2811 (submitted 2026-11-19 to 2026-11-26), on the workstation
 | silver | 23 min | dedup window over 132M rows, `local[4]`, 256 partitions |
 | gold, `dbt build` (3 models, 17 tests) | 21 min | `fact_listen` 12 min, the aggregates 2-3 min each |
 
-Lake size: 17.6 GB under `bronze/listenbrainz/` (5.5 GB of it the raw archives), 21 GB of silver
-(including the versions a run that was cut off left behind, until a `VACUUM`), and 7 GB of gold.
+Lake size: 17.6 GB under `bronze/listenbrainz/` (5.5 GB of it the raw archives), 21.4 GB of
+silver and 7 GB of gold (see [Storage](#storage-partitioning-and-compaction) for why silver is
+3.6 times `fact_listen`).
 
 The first `docker compose --profile lake build data` takes a few minutes and produces a
 4 GB image: it contains PySpark, dbt and the Delta/S3A jars (resolved once at build time, so
@@ -253,6 +260,108 @@ per-thread malloc arenas explain; `MALLOC_ARENA_MAX=2` (in `docker-compose.yml`)
 peak from the 5 GiB cap, where the kernel killed the job, to 4.65 GiB. That is still tight:
 `DATA_MEM_LIMIT=6g` is the next step if a job is killed again. Build time: about 10 min.
 
+## Quality checks and the full rebuild
+
+Silver fails on a bad type, a null key or a duplicate key. Gold has the dbt tests (keys,
+relationships, accepted values, the `tests/<source>/*.sql` reconciliations and the leakage check),
+plus two kinds of check that look at the data as a whole:
+
+- **Row-count bounds** (`tests/generic/row_count_between.sql`) on the main marts. They catch a
+  load that silently lost most of its input, or a join that fanned out. Static sources get both
+  bounds (`dim_track` 100k-120k; `dim_mb_recording` 35M-60M, 41.1M now); the ListenBrainz and ML
+  marts get only a floor, since their size depends on how many days are loaded and how much
+  history users imported. With `SOURCE=sample` the Makefile passes `--vars '{sample: true}'`,
+  which skips them.
+- **Freshness** (`make data-freshness`, thresholds in `models/sources.yml`): the newest
+  ListenBrainz submission (warn after 2 days, error after 8, before the dump index drops the
+  missed days) and the date of the loaded MusicBrainz export (warn after 8 days, error after 35).
+  It is a separate command, not part of `dbt build`, so a stale source does not block a rebuild.
+  On 2026-12-05 it reported ListenBrainz as an error (newest listen Nov 26) and MusicBrainz as a
+  warning (export of Nov 25); the daily ingestion will keep them current.
+
+`make -f ops.mk data-rebuild` is the Phase 1 exit check: it deletes the lake and the metastore,
+then runs `data-fma`, `data-mb`, `data-lb`, `data-crosswalk` and `data-ml`, each `dbt build` with
+its tests, and stops at the first failure. `data-mb` and `data-lb` now default to the shuffle
+partitions their real dumps need (128 and 256), so the rebuild needs no extra settings. From the
+step times above, a real rebuild takes about 2.5 hours and downloads 14 GB. To keep the current
+lake, run it as a separate compose project (its own volumes, about 75 GB of disk):
+
+```bash
+make lake-down
+COMPOSE_PROJECT_NAME=resonance-rebuild make -f ops.mk data-rebuild   # SOURCE=sample: minutes
+```
+
+With `SOURCE=sample` (2026-12-06) the rebuild from an empty lake passed in about 12 minutes:
+5 `dbt build` steps, 153 models and tests, no failures.
+
+## Orchestration: Airflow
+
+`make airflow-up` starts Airflow 3.4 (standalone, SQLite, one task at a time) with the UI on
+http://localhost:5007 (no login; local only). `make airflow-down` stops it. It is not part of
+`make up`: it holds about 850 MB at rest (capped at 1.5 GB) on top of the Spark job it starts.
+The DAGs in `dags/lake.py` are created paused; unpause one in the UI to put it on its schedule.
+
+| DAG | Schedule | Tasks (each one `make` target) |
+|---|---|---|
+| `ingest_fma` | manual | `data-fma-bronze` → `data-fma-silver` → `data-fma-gold` |
+| `ingest_musicbrainz` | monthly | `data-mb-bronze` → `data-mb-silver` → `data-mb-gold` |
+| `ingest_listenbrainz` | daily | `data-lb-bronze DAYS=3` → `data-lb-silver` → `data-lb-gold` |
+| `build_training_sets` | when a source's gold is rebuilt | `data-crosswalk` → `data-ml` |
+| `quality_report` | daily 06:00 UTC | `data-freshness` → row-count tests |
+| `lake_maintenance` | daily 05:00 UTC | `data-vacuum RETAIN_HOURS=24` |
+
+A task runs the same `make` target you would run by hand, through the host's Docker socket, so
+the DAGs hold no pipeline logic (ADR-0007). A gold task is a `dbt build`: a failing test fails it,
+its asset is not updated, and `build_training_sets` does not run.
+
+Don't run `make data-*` by hand while an Airflow task is running: both open the Derby metastore,
+which takes one connection, and the second job fails (seen on 2026-12-06, when a freshness task
+and a manual VACUUM dry run overlapped). Pause the DAGs, or stop Airflow, before working by hand.
+
+Tried on 2026-12-06: all six DAGs load. A `quality_report` run went through the scheduler, `make`
+and the `data` container. Its freshness task failed on the stale ListenBrainz data (newest listen
+Nov 26), was retried once, and the row-count task was marked `upstream_failed`.
+
+## Storage: partitioning and compaction
+
+Live size and files of the current version of the biggest tables (`DESCRIBE DETAIL`, 2026-12-05):
+
+| Table | Size | Files | Average file |
+|---|---|---|---|
+| `silver_listenbrainz.listens` | 21.4 GB | 256 | 83 MB |
+| `gold.fact_listen` | 5.9 GB | 292 | 20 MB |
+| `silver_musicbrainz.recordings` | 3.7 GB | 128 | 29 MB |
+| `gold.dim_mb_recording` | 3.7 GB | 32 | 116 MB |
+| `gold.user_item_interactions` | 0.6 GB | 37 | 17 MB |
+| `gold.training_examples` | 0.6 GB | 18 | 32 MB |
+| `gold.item_popularity_daily` | 0.5 GB | 20 | 25 MB |
+
+The whole lake is 74.5 GB, 14.4 GB of it raw archives.
+
+**No table is partitioned**, on purpose. The largest is 21 GB, every build reads whole tables,
+and Delta's per-file min/max statistics already skip files for selective filters. The obvious key,
+listen date, would give about 7,000 partitions (imported history goes back to 2005), most of them a
+few small files. Partitioning pays when each partition holds about a gigabyte or more. It
+becomes worth it once ListenBrainz loads incrementally: partitioned by dump (`_batch_id`, about
+3 GB of silver a day), a daily run would append one partition instead of rewriting 21 GB.
+
+**File sizes** come from the shuffle partitions at write time (`SPARK_SHUFFLE_PARTITIONS`), so
+the tables need no `OPTIMIZE` pass: files are 17-116 MB, within the usual 16 MB-1 GB range.
+Small daily appends would change that, and `OPTIMIZE` would then go into the daily DAG.
+
+**Silver ListenBrainz is 3.6 times `fact_listen`** with the same columns. The likely cause is row
+order: silver is written in the hash order of its dedup window, so neighbouring rows rarely share
+an artist or title, while `fact_listen` comes out of the join on `recording_mbid` with the rows of
+a recording together, which dictionary encoding compresses well. Sorting silver within partitions
+before the write should shrink it severalfold; not yet measured.
+
+**Old versions.** Every silver build and every dbt table build rewrites its table, and Delta keeps
+the previous files for time travel until a `VACUUM`. On 2026-12-05 that was 5.2 GB (3.6 GB of it
+an earlier `silver_musicbrainz.recordings`). `make -f ops.mk data-vacuum` (macro `vacuum_lake`)
+vacuums every silver and gold table, keeping 7 days of history. A daily ListenBrainz load would
+leave 21 GB behind each run as silver works today, so the daily DAG has to vacuum or silver has to
+become incremental.
+
 ## Layout
 
 | Path | Contents |
@@ -265,6 +374,7 @@ peak from the 5 GiB cap, where the kernel killed the job, to 4.65 GiB. That is s
 | `src/resonance_data/packages.py` | Maven coordinates; keep `HADOOP_VERSION` equal to the Hadoop version bundled in pyspark |
 | `src/resonance_data/musicbrainz/` | `download.py` (LATEST, SHA256SUMS, land), `pgdump.py` (COPY text format), `tables.py` (columns per table), `bronze.py`, `silver.py`, `sample.py` (synthetic export) |
 | `src/resonance_data/listenbrainz/` | `download.py` (dump index, `.sha256`, land, resume), `bronze.py` (parquet schema check), `silver.py` (dedup, MBID rules), `sample.py` (synthetic dumps) |
+| `dags/`, `airflow/` | the Airflow DAGs (`lake.py`) and the Airflow image (ADR-0007) |
 | `dbt/` | `profiles.yml` and the `resonance` dbt project: `models/sources.yml` (silver), `models/marts/<source>/` (gold), `tests/<source>/` (singular tests). Build one source with `--select source:silver_<source>+` |
 | `tests/` | pytest |
 

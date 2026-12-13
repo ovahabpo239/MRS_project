@@ -1,0 +1,39 @@
+# Fires when an Airflow lake task fails for good (after its retry). The DAGs' failure callback
+# (data/dags/lake.py) sends an OTLP log record with service.name=resonance-lake through the
+# collector to Loki; every record of that service is a failure. Local stack only: the lake runs
+# on the workstation, so the k8s overlay does not mount this folder.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: lake
+    folder: Data platform
+    interval: 1m
+    rules:
+      - uid: lake-task-failed
+        title: Lake task failed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3600, to: 0}
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum by (dag_id, task_id) (count_over_time({service_name="resonance-lake"} [1h]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          team: data
+        annotations:
+          summary: "{{ $labels.dag_id }}.{{ $labels.task_id }} failed in the last hour"
+          description: Airflow on http://localhost:5007; the log is under the task's run.

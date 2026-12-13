@@ -1,0 +1,62 @@
+name: data
+
+# The data platform (data/, ADR-0006/0007). Everything runs through the same make targets as on a
+# laptop, so CI exercises the `data` and Airflow images, not a separate Python setup. No job needs
+# the real dumps: the tests and the rebuild use the synthetic samples (sample.py of each source).
+
+on:
+  pull_request:
+    paths:
+      - "data/**"
+      - "docker-compose.yml"
+      - "Makefile"
+      - "ops.mk"
+      - ".github/workflows/data.yml"
+  push:
+    branches: [main]
+    paths:
+      - "data/**"
+      - "docker-compose.yml"
+      - "Makefile"
+      - "ops.mk"
+      - ".github/workflows/data.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ruff, ruff format and mypy (strict) on src/ and tests/.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make data-lint
+
+  # pytest in the data image against a local RustFS lake: Spark, Delta and every source's
+  # bronze/silver code on its synthetic sample.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make data-test
+
+  # The DAGs of data/dags load in the Airflow image (data/tests/test_dags.py).
+  dags:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make airflow-test
+
+  # The Phase 1 exit criterion on the samples: an empty lake, every source, the crosswalk and the
+  # ML marts, each `dbt build` with its tests. The real-data run is recorded in data/README.md.
+  rebuild:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: make -f ops.mk data-rebuild SOURCE=sample

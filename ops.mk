@@ -3,7 +3,7 @@
 include Makefile
 
 .PHONY: openapi web-up web-build lake-reset data-build data-smoke data-fma-rebuild data-mb-rebuild \
-	cloud-bootstrap cloud-nuke cloud-lint kind-load-feed argocd-password
+	data-lb-rebuild data-rebuild data-vacuum cloud-bootstrap cloud-nuke cloud-lint kind-load-feed argocd-password
 
 CLOUDS := aws azure
 FEED_IMAGE := ghcr.io/ovahabpo239/resonance-feed
@@ -20,10 +20,23 @@ web-build:
 	npm --prefix apps/web run build
 
 # Deletes the lake and the metastore. Only these two volumes: `down -v` would also take the web
-# database and Grafana data with it.
+# database and Grafana data with it. COMPOSE_PROJECT_NAME=<name> works on a separate lake (its own
+# volumes); stop the main one first (`make lake-down`), as both use ports 5019/5020.
+#
+# KEEP_RAW=1 keeps the landed source archives (bronze/<source>/_raw/, immutable, about 14 GB) and
+# deletes everything else in the bucket: every bronze, silver and gold table and the metastore.
+PROJECT = $(or $(COMPOSE_PROJECT_NAME),resonance)
 lake-reset:
+ifdef KEEP_RAW
+	$(LAKE) rm -sf lake-init data
+	$(LAKE) up -d --wait lake
+	$(LAKE) run --rm --entrypoint aws lake-init --endpoint-url http://lake:9000 \
+		s3 rm s3://lake/ --recursive --only-show-errors --exclude 'bronze/*/_raw/*'
+	docker volume rm -f $(PROJECT)_spark-metastore
+else
 	$(LAKE) rm -sf lake lake-init data
-	docker volume rm -f resonance_lake-data resonance_spark-metastore
+	docker volume rm -f $(PROJECT)_lake-data $(PROJECT)_spark-metastore
+endif
 
 data-build:
 	$(LAKE) build data
@@ -40,6 +53,25 @@ data-fma-rebuild: lake-reset
 # The same check for MusicBrainz. Also wipes FMA: lake-reset deletes the whole lake.
 data-mb-rebuild: lake-reset
 	$(MAKE) data-mb
+
+# ListenBrainz, with the MusicBrainz marts its recording join needs.
+data-lb-rebuild: lake-reset
+	$(MAKE) data-mb data-lb
+
+# The Phase 1 exit criterion: from an empty lake, every source, the crosswalk and the ML marts,
+# each with its dbt tests; the first failing step stops the run. Real data: about 2.5 hours and
+# 14 GB of downloads. SOURCE=sample: about 12 minutes. Without touching the current lake:
+#   make lake-down && COMPOSE_PROJECT_NAME=resonance-rebuild make -f ops.mk data-rebuild
+# KEEP_RAW=1: from the landed archives, no downloads (OFFLINE=1); rebuilds the same batches.
+data-rebuild: lake-reset
+	$(MAKE) data-fma data-mb data-lb data-crosswalk data-ml $(if $(KEEP_RAW),OFFLINE=1)
+
+# Deletes the silver and gold files that no table version of the last RETAIN_HOURS (default 168,
+# a week of time travel) references: what earlier rebuilds left behind. Bronze is not touched.
+# DRY_RUN=1 only counts the files.
+data-vacuum: lake-up
+	$(DATA_RUN) data dbt run-operation vacuum_lake \
+		--args '{retain_hours: $(or $(RETAIN_HOURS),168), dry_run: $(if $(DRY_RUN),true,false)}'
 
 # Permanent layer: state storage, CI identity, budget. Run once per account or subscription.
 cloud-bootstrap:
