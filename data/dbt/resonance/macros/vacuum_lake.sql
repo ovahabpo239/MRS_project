@@ -12,7 +12,7 @@
             no reader or writer still needs files more than retain_hours old. -#}
         {% do run_query('set spark.databricks.delta.retentionDurationCheck.enabled = false') %}
     {% endif %}
-    {% set wanted = ['silver_fma', 'silver_musicbrainz', 'silver_listenbrainz', target.schema] %}
+    {% set wanted = ['silver_fma', 'silver_musicbrainz', 'silver_listenbrainz', 'silver_events', target.schema] %}
     {% set ns = namespace(files=0) %}
     {% for db in run_query('show databases').columns[0].values() if db in wanted %}
         {% for table in run_query('show tables in ' ~ db).columns['tableName'].values() %}

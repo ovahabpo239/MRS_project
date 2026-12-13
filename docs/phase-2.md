@@ -102,6 +102,6 @@ shows pressure.
 - **Simulator** (`sim/`): synthetic users seeded from ListenBrainz taste. It drives ingest, and later Locust load tests and A/B runs.
 - **Catalog service**: owns `catalog.tracks` (from the MusicBrainz and FMA gold marts), with track/artist lookup and text search.
 - **Profile and playlist service, plus Debezium CDC**: Postgres changes go to Kafka and then to the lake (Kafka Connect: watch memory).
-- **Offline event tables**: silver/gold `events_play`, `events_skip`, `events_like` from `bronze/events`, built by dbt.
+- **Offline event tables** (done): `silver_events.events` and gold `events_play`, `events_skip`, `events_like` from `bronze/events`, built daily by `make data-events` ([details](../data/README.md#offline-event-tables)).
 - **Feast**: the offline store over the lake, Redis as the online store, and the `materialize_features` DAG (deferred from ADR-0007). The online features of this slice become Feast feature views.
 - **Spec §11.1 #3**: MSK Serverless versus Strimzi, decided when the cloud deployment comes.

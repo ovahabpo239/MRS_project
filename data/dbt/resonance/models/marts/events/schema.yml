@@ -1,0 +1,44 @@
+version: 2
+
+# The three tables have the same columns (macro track_events). No row-count bounds: the size depends
+# on how much the app was used, and zero is valid. tests/events checks them against silver.
+models:
+  - name: events_play
+    description: One row per play in the app (event_id unique), without test clients.
+    columns:
+      - name: event_id
+        data_tests: [not_null, unique]
+      - name: user_id
+        data_tests: [not_null]
+      - name: track_id
+        description: The catalog's track id, e.g. `fma:2`.
+        data_tests: [not_null]
+      - name: fma_track_id
+        description: The same track in dim_track; NULL when the catalog does not have it.
+      - name: event_at
+        description: Client time of the event, never later than when ingest accepted it.
+        data_tests: [not_null]
+
+  - name: events_skip
+    description: One row per skip in the app (event_id unique), without test clients.
+    columns:
+      - name: event_id
+        data_tests: [not_null, unique]
+      - name: user_id
+        data_tests: [not_null]
+      - name: track_id
+        data_tests: [not_null]
+      - name: event_at
+        data_tests: [not_null]
+
+  - name: events_like
+    description: One row per like in the app (event_id unique), without test clients.
+    columns:
+      - name: event_id
+        data_tests: [not_null, unique]
+      - name: user_id
+        data_tests: [not_null]
+      - name: track_id
+        data_tests: [not_null]
+      - name: event_at
+        data_tests: [not_null]

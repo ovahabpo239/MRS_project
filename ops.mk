@@ -58,13 +58,13 @@ data-mb-rebuild: lake-reset
 data-lb-rebuild: lake-reset
 	$(MAKE) data-mb data-lb
 
-# The Phase 1 exit criterion: from an empty lake, every source, the crosswalk and the ML marts,
-# each with its dbt tests; the first failing step stops the run. Real data: about 2.5 hours and
-# 14 GB of downloads. SOURCE=sample: about 12 minutes. Without touching the current lake:
+# The Phase 1 exit criterion: from an empty lake, every source, the crosswalk, the ML marts and the
+# event tables (empty without SOURCE=sample), each with its dbt tests; the first failing step stops
+# the run. Real data: about 2.5 hours and 14 GB of downloads. SOURCE=sample: about 12 minutes. Without touching the current lake:
 #   make lake-down && COMPOSE_PROJECT_NAME=resonance-rebuild make -f ops.mk data-rebuild
 # KEEP_RAW=1: from the landed archives, no downloads (OFFLINE=1); rebuilds the same batches.
 data-rebuild: lake-reset
-	$(MAKE) data-fma data-mb data-lb data-crosswalk data-ml $(if $(KEEP_RAW),OFFLINE=1)
+	$(MAKE) data-fma data-mb data-lb data-crosswalk data-ml data-events $(if $(KEEP_RAW),OFFLINE=1)
 
 # Deletes the silver and gold files that no table version of the last RETAIN_HOURS (default 168,
 # a week of time travel) references: what earlier rebuilds left behind. Bronze is not touched.

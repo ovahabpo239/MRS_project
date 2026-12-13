@@ -20,6 +20,7 @@ make data-mb SOURCE=sample   # MusicBrainz: download, bronze, silver, gold (see 
 make data-lb SOURCE=sample   # ListenBrainz listens; needs the MusicBrainz marts first (see below)
 make data-crosswalk    # FMA track -> MusicBrainz recording (after data-fma and data-mb)
 make data-ml           # training split, user features, sessions (after data-mb and data-lb)
+make data-events       # the app's plays, skips and likes from the event stream (after data-fma)
 make data-freshness    # how old the loaded MusicBrainz export and ListenBrainz listens are
 make data-lint     # ruff + mypy, in the image
 make data-test     # pytest in the image; the landing test needs the lake and is skipped without it
@@ -280,8 +281,8 @@ plus two kinds of check that look at the data as a whole:
   warning (export of Nov 25); the daily ingestion will keep them current.
 
 `make -f ops.mk data-rebuild` is the Phase 1 exit check: it deletes the lake and the metastore,
-then runs `data-fma`, `data-mb`, `data-lb`, `data-crosswalk` and `data-ml`, each `dbt build` with
-its tests, and stops at the first failure. `data-mb` and `data-lb` now default to the shuffle
+then runs `data-fma`, `data-mb`, `data-lb`, `data-crosswalk`, `data-ml` and `data-events`, each
+`dbt build` with its tests, and stops at the first failure. `data-mb` and `data-lb` now default to the shuffle
 partitions their real dumps need (128 and 256), so the rebuild needs no extra settings. From the
 step times above, a real rebuild takes about 2.5 hours and downloads 14 GB. To keep the current
 lake, run it as a separate compose project (its own volumes, about 75 GB of disk):
@@ -307,6 +308,7 @@ The DAGs in `dags/lake.py` are created paused; unpause one in the UI to put it o
 | `ingest_musicbrainz` | monthly | `data-mb-bronze` → `data-mb-silver` → `data-mb-gold` |
 | `ingest_listenbrainz` | daily | `data-lb-bronze DAYS=3` → `data-lb-silver` → `data-lb-gold` |
 | `build_training_sets` | when a source's gold is rebuilt | `data-crosswalk` → `data-ml` |
+| `build_event_tables` | daily | `data-events-silver` → `data-events-gold` |
 | `quality_report` | daily 06:00 UTC | `data-freshness` → row-count tests |
 | `lake_maintenance` | daily 05:00 UTC | `data-vacuum RETAIN_HOURS=24` |
 
@@ -368,7 +370,31 @@ the job at 2.0 GB of its 2.5 GB cap, leave `STREAM_MEM_LIMIT` as it is.
 To try it by hand: `make stream-up catalog-seed`, `make -f ops.mk web-up`, sign in on
 <http://localhost:5003> and open `/resonance`. `make catalog-seed` copies about 500 popular FMA
 tracks from gold into Postgres `catalog.tracks` (`catalog.py`). The events of `make stream-e2e` stay
-in `bronze/events` with `client_app = 'e2e'`; filter them out of analyses.
+in `bronze/events` with `client_app = 'e2e'`; the gold tables below leave them out.
+
+### Offline event tables
+
+`make data-events` (after `data-fma`) turns `bronze/events` into tables for training and analysis.
+It is safe while the streaming job runs: it reads one version of bronze and leaves later events for
+the next run.
+
+| Layer | Table | Contents |
+|---|---|---|
+| silver `silver/events/`, `silver_events.*` | `events` | one row per `event_id`, every type and client |
+| gold `gold/`, `gold.*` | `events_play`, `events_skip`, `events_like` | one row per event of that type, without test clients, with `fma_track_id` (joins `dim_track`) |
+
+- **Duplicates**: the stream drops repeats only within 10 minutes. Silver drops the rest and keeps
+  the copy ingest accepted first.
+- **Time**: use `event_at`, which is `occurred_at` capped at `ingested_at`. The online features use
+  the same rule, so offline and online see a user's events in the same order.
+- **Test clients**: `client_app` values in the dbt var `test_client_apps` (`e2e`, `smoke`,
+  `live-check`) stay in silver but never reach gold. Add a new test client's name there.
+- **Unknown tracks**: ingest accepts any track id, so `fma_track_id` is NULL when `dim_track` does
+  not have the track.
+- `SOURCE=sample` writes nine synthetic events, but only to a lake that has no `bronze/events` yet.
+
+Real lake on 2026-12-13: 309 events in silver, no duplicates, and 3 in gold (2 plays, 1 like); the
+rest came from test clients. All 21 dbt tests passed; the whole target took under 2 minutes.
 
 ## Storage: partitioning and compaction
 

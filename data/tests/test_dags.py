@@ -17,6 +17,7 @@ EXPECTED = {
     "ingest_musicbrainz",
     "ingest_listenbrainz",
     "build_training_sets",
+    "build_event_tables",
     "quality_report",
     "lake_maintenance",
 }

@@ -12,6 +12,7 @@ after its retry raises an alert (`alert` below).
     ingest_musicbrainz    monthly: the latest full export, bronze, silver, gold
     ingest_listenbrainz   daily: the dumps of the last 3 dates not loaded yet, silver, gold
     build_training_sets   when any source's gold changes: FMA-MusicBrainz crosswalk, ML marts
+    build_event_tables    daily: the app's streamed events, silver, gold
     quality_report        daily: source freshness and the row-count bounds
     lake_maintenance      daily: VACUUM silver and gold, keeping one day of old versions
 """
@@ -140,6 +141,11 @@ with DAG(
     **COMMON,
 ):
     make("data-crosswalk") >> make("data-ml", outlets=(TRAINING_SETS,))
+
+# The app's plays, skips and likes, for training. Reads what the streaming job has written so far;
+# the job keeps running.
+with DAG("build_event_tables", schedule="@daily", tags=["lake", "events"], **COMMON):
+    make("data-events-silver") >> make("data-events-gold")
 
 # Separate from the builds, so a stale source is reported even on days nothing was loaded.
 with DAG("quality_report", schedule="0 6 * * *", tags=["lake", "quality"], **COMMON):
