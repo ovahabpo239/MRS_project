@@ -371,7 +371,7 @@ resources:
 nodeSelector: {}
 tolerations: []
 serviceAccount:
-  annotations: {}           # Pod Identity (EKS) / workload identity (AKS) bind here later
+  annotations: {}           # Pod Identity (EKS) binds here later
 ```
 
 Notes:
@@ -434,7 +434,7 @@ A `ClusterIP` Service named `feed`: reachable only inside the cluster. Port `80`
 
 ### 9.5 [templates/serviceaccount.yaml](charts/feed/templates/serviceaccount.yaml)
 
-A ServiceAccount named `feed` with token automounting off and optional annotations. The annotations hook is a placeholder: on EKS, a Pod Identity association binds an IAM role to this account; on AKS, workload identity does the equivalent. Nothing uses it yet because feed doesn't call any cloud APIs.
+A ServiceAccount named `feed` with token automounting off and optional annotations. The annotations hook is a placeholder: on EKS, a Pod Identity association binds an IAM role to this account. Nothing uses it yet because feed doesn't call any cloud APIs.
 
 ### 9.6 [Chart.yaml](charts/feed/Chart.yaml)
 

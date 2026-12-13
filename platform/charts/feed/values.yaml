@@ -33,5 +33,5 @@ nodeSelector: {}
 tolerations: []
 
 serviceAccount:
-  # Pod Identity associations (EKS) and workload identity (AKS) bind to this account later.
+  # Pod Identity associations (EKS) bind to this account later.
   annotations: {}

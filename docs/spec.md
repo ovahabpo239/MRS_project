@@ -1,13 +1,10 @@
 # Resonance — Conversational, Explainable Music Discovery
 
-> **Main spec (AWS).** The original Azure design is kept as a second deployment target in
-> [spec-azure.md](spec-azure.md) ([ADR-0004](adr/0004-aws-primary-azure-secondary.md)).
-
 | | |
 |---|---|
 | **Type** | Consumer web app, built as a portfolio-grade end-to-end system |
 | **Emphasis** | AI / ML engineering, with real depth in Data, DevOps and Cloud |
-| **Cloud** | Amazon Web Services (Free Tier credit, about USD 100); Microsoft Azure as a second target |
+| **Cloud** | Amazon Web Services (Free Tier credit, about USD 100) |
 | **Own hardware** | One GPU server (RTX 5090, 32 GB VRAM), used for training and fine-tuning only, never for serving |
 | **Goal** | Career portfolio that shows production-grade skills across the AI Engineer, ML Engineer, DevOps, Cloud Architect and Data Engineer paths |
 
@@ -504,7 +501,7 @@ Effort is indicative for one person working part-time. Each phase ends with an e
 10. Where GPU training lives (own hardware) versus where serving lives (cloud).
 11. Cost-control strategy and its measured results.
 12. Identity model for consumer authentication (Cognito).
-13. AWS as the primary cloud with Azure as a second target ([ADR-0004](adr/0004-aws-primary-azure-secondary.md)).
+13. AWS as the only cloud ([ADR-0009](adr/0009-aws-only.md)).
 
 ### 11.2 Artifacts to publish
 
@@ -521,7 +518,7 @@ Effort is indicative for one person working part-time. Each phase ends with an e
 | Risk | Mitigation |
 |---|---|
 | Scope is huge | Build in vertical slices; every phase must work end to end before the next starts |
-| Credits run out (likely: about USD 100, and EKS alone is USD 2.40 per day) | Ephemeral environments, budgets measured before credits, scale-to-zero, nightly teardown, a cost review at every phase; the Azure target stays deployable as a fallback |
+| Credits run out (likely: about USD 100, and EKS alone is USD 2.40 per day) | Ephemeral environments, budgets measured before credits, scale-to-zero, nightly teardown, a cost review at every phase; the local kind cluster as a fallback |
 | GPU quota or credit limits block cloud GPUs | Request early; fall back to hosted model endpoints behind the gateway |
 | Simulator results mislead | State its assumptions and treat online results as relative, not absolute |
 | Dataset license mistakes | Keep a license register and surface attribution in the app |
@@ -537,7 +534,6 @@ Effort is indicative for one person working part-time. Each phase ends with an e
 - Feature flags with a proper experimentation platform (GrowthBook or Unleash).
 - Multi-region active-passive deployment.
 - An internal developer portal (Backstage) describing all services.
-- A second cloud deployment target to prove portability: started, Azure ([spec-azure.md](spec-azure.md), `infra/terraform/azure/`).
 
 ---
 

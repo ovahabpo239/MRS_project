@@ -2,9 +2,9 @@
 
 - **Status:** accepted
 - **Date:** 2026-10-18
-- **Note:** [ADR-0004](0004-aws-primary-azure-secondary.md) makes AWS the primary cloud. The same
-  layering applies to both clouds; the Azure paths below now live under `infra/terraform/azure/`
-  and `infra/scripts/azure/`.
+- **Note:** AWS has since replaced Azure as the cloud ([ADR-0004](0004-aws-primary-azure-secondary.md),
+  [ADR-0009](0009-aws-only.md)). The same layering applies to AWS, under `infra/terraform/aws/`
+  and `infra/scripts/aws/`; the Azure code described below has been removed.
 
 ## Context
 
