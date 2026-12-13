@@ -322,6 +322,31 @@ Tried on 2026-12-06: all six DAGs load. A `quality_report` run went through the 
 and the `data` container. Its freshness task failed on the stale ListenBrainz data (newest listen
 Nov 26), was retried once, and the row-count task was marked `upstream_failed`.
 
+## Streaming: user events
+
+`make stream-up` starts Kafka, the schema registry, the ingest API and the streaming job
+([ADR-0008](../docs/adr/0008-event-streaming-kafka-spark.md), [plan](../docs/phase-2.md)). The job
+(`python -m resonance_data stream events`, in the `stream` container) reads `events.user.v1` and
+writes every 5 seconds:
+
+| Table | Contents |
+|---|---|
+| `bronze/events` | one row per event: the `UserEvent` fields (client flattened to `client_app`, `client_version`), `event_date` (partition, from `occurred_at`), Kafka partition, offset and timestamp, `schema_id`, `_loaded_at` |
+| `bronze/events_rejected` | rows the job could not read, raw, with a `reason`: another schema id, no registry framing, not decodable, null value |
+
+- **Duplicates** (the same `event_id` within 10 minutes of `ingested_at`) are dropped; the state
+  is in the checkpoint, so a restart does not forget it. Events with an old `occurred_at` (an
+  offline client) are kept.
+- **Exactly once**: checkpoints are in `bronze/_checkpoints/<query>/v1`, and each Delta append
+  carries the batch id (`txnAppId`/`txnVersion`), so a batch replayed after a crash is skipped.
+  To start over from an empty checkpoint, bump `CHECKPOINT_VERSION` in `streaming/events.py`.
+- `make stream-logs` shows a progress line per query every minute. `make stream-once` processes
+  what is in the topic and stops, for a backfill.
+
+Tried on 2026-12-11: 6 posted events, 3 of them a retry with the same ids, gave 3 rows; nothing
+was rejected. From ingest to the lake took 1.5 s with the job warm (12.7 s for events sent while
+it was starting). The job uses about 1.1 GB of its 2.5 GB cap.
+
 ## Storage: partitioning and compaction
 
 Live size and files of the current version of the biggest tables (`DESCRIBE DETAIL`, 2026-12-05):
@@ -375,6 +400,8 @@ become incremental.
 | `src/resonance_data/musicbrainz/` | `download.py` (LATEST, SHA256SUMS, land), `pgdump.py` (COPY text format), `tables.py` (columns per table), `bronze.py`, `silver.py`, `sample.py` (synthetic export) |
 | `src/resonance_data/listenbrainz/` | `download.py` (dump index, `.sha256`, land, resume), `bronze.py` (parquet schema check), `silver.py` (dedup, MBID rules), `sample.py` (synthetic dumps) |
 | `dags/`, `airflow/` | the Airflow DAGs (`lake.py`) and the Airflow image (ADR-0007) |
+| `src/resonance_data/streaming/` | `events.py`: the Kafka-to-lake streaming job (ADR-0008) |
+| `schemas/` | Avro event schemas and `register.py`, which registers them (`make stream-up`) |
 | `dbt/` | `profiles.yml` and the `resonance` dbt project: `models/sources.yml` (silver), `models/marts/<source>/` (gold), `tests/<source>/` (singular tests). Build one source with `--select source:silver_<source>+` |
 | `tests/` | pytest |
 

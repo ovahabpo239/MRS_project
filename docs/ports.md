@@ -30,6 +30,9 @@ Host ports for the local stack, as defined in [docker-compose.yml](../docker-com
 | 5018 | 5432 | web-db (Postgres) | - | Web app accounts and sessions |
 | 5019 | 9000 | Lake (RustFS, S3 API) | - | `--profile lake` / `make lake-up`; credentials `resonance` / `resonance-local-only` |
 | 5020 | 9001 | Lake console | [localhost:5020](http://localhost:5020) | Browse bronze, silver and gold; same credentials |
+| 5021 | 9094 | Kafka | - | `make stream-up`; bootstrap `localhost:5021` from the host, `kafka:9092` from containers |
+| 5022 | 8081 | Schema registry (Karapace) | [localhost:5022/subjects](http://localhost:5022/subjects) | `make stream-up`; Confluent API |
+| 5023 | 8000 | Event ingest API | [localhost:5023/docs](http://localhost:5023/docs) | `make stream-up`; `POST /v1/events` |
 
 Rows without a link are not HTTP UIs (databases, SMTP, gRPC) or only accept POST.
 

@@ -32,7 +32,7 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["feed"]
+known-first-party = ["feed", "ingest"]
 
 [tool.pytest.ini_options]
 testpaths = ["apps"]

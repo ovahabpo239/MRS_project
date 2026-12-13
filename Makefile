@@ -4,6 +4,7 @@
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
 	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb data-crosswalk \
 	data-ml data-freshness data-fma-gold data-mb-gold data-lb-gold airflow-up airflow-down airflow-test \
+	stream-up stream-down stream-logs stream-once kafka \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
@@ -195,6 +196,36 @@ airflow-down:
 airflow-test:
 	$(AIRFLOW) run --rm --no-deps --build --entrypoint python airflow \
 		-m pytest --noconftest -p no:cacheprovider $(REPO_DIR)/data/tests/test_dags.py
+
+# Event streaming (docs/phase-2.md, ADR-0008): Kafka on localhost:5021, the schema registry on
+# http://localhost:5022, ingest on http://localhost:5023/docs. stream-up creates the topics and
+# registers data/schemas (both idempotent), then starts the Spark streaming job into the lake.
+# Not part of `make up`: about 4.2 GB of caps (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m,
+# INGEST_MEM_LIMIT 256m, STREAM_MEM_LIMIT 2500m).
+STREAM = $(COMPOSE) --profile stream
+
+stream-up: lake-up
+	$(STREAM) up -d --wait kafka karapace
+	$(STREAM) run --rm kafka-init
+	$(STREAM) run --rm schema-init
+	$(STREAM) up -d --build --wait ingest
+	$(STREAM) up -d --build stream
+
+stream-down:
+	$(STREAM) stop stream ingest karapace kafka
+
+# Logs of the streaming job: a progress line per query every minute.
+stream-logs:
+	$(STREAM) logs -f stream
+
+# The streaming job once over what is in the topic, then stops (backfill; also CI-sized check).
+stream-once: lake-up
+	$(STREAM) run --rm --no-deps stream stream events --once
+
+# Any kafka-*.sh tool against the broker, e.g.
+# `make kafka ARGS="kafka-console-consumer.sh --topic events.user.v1 --from-beginning"`.
+kafka:
+	$(STREAM) exec kafka sh -c 'cd /opt/kafka/bin && ./$(firstword $(ARGS)) --bootstrap-server localhost:9092 $(wordlist 2,$(words $(ARGS)),$(ARGS))'
 
 # Cloud (infra/terraform/$(CLOUD)). AWS by default and needs `aws configure`; CLOUD=azure needs
 # `az login`. See infra/README.md (AWS) and infra/README-azure.md for the layers.

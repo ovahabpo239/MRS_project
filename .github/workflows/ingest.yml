@@ -1,0 +1,67 @@
+name: ingest
+
+# The event ingest service (apps/ingest, ADR-0008): lint, test, then build and scan the image.
+# Nothing is pushed or deployed yet; that comes with its Helm chart, as for feed (feed.yml).
+
+on:
+  pull_request:
+    paths:
+      - "apps/ingest/**"
+      - "data/schemas/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".dockerignore"
+      - ".github/workflows/ingest.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/ingest/**"
+      - "data/schemas/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".dockerignore"
+      - ".github/workflows/ingest.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingest-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          # Same uv as apps/ingest/Dockerfile.
+          version: "0.11.26"
+          enable-cache: true
+      - run: uv sync --frozen --all-packages
+      - run: make lint
+      - run: uv run pytest apps/ingest
+
+  image:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/ingest/Dockerfile
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: resonance-ingest:scan
+          cache-from: type=gha,scope=ingest
+          cache-to: type=gha,scope=ingest,mode=max
+      # Pinned by commit: trivy-action tags were hijacked in a 2026 supply-chain attack.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: resonance-ingest:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
