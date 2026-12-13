@@ -197,20 +197,23 @@ airflow-test:
 
 # Event streaming (docs/phase-2.md, ADR-0008): Kafka on localhost:5021, the schema registry on
 # http://localhost:5022, ingest on http://localhost:5023/docs. stream-up creates the topics and
-# registers data/schemas (both idempotent), then starts the Spark streaming job into the lake.
-# Not part of `make up`: about 4.2 GB of caps (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m,
-# INGEST_MEM_LIMIT 256m, STREAM_MEM_LIMIT 2500m).
+# registers data/schemas (both idempotent), then starts the Spark streaming job, which writes to the
+# lake and Redis, and feed, which serves the online features on http://localhost:5001/docs.
+# Not part of `make up`: about 4.4 GB of caps (KAFKA_MEM_LIMIT 1g, KARAPACE_MEM_LIMIT 400m,
+# INGEST_MEM_LIMIT 256m, REDIS_MEM_LIMIT 256m, STREAM_MEM_LIMIT 2500m).
 STREAM = $(COMPOSE) --profile stream
 
 stream-up: lake-up
-	$(STREAM) up -d --wait kafka karapace
+	$(STREAM) up -d --wait kafka karapace redis
 	$(STREAM) run --rm kafka-init
 	$(STREAM) run --rm schema-init
 	$(STREAM) up -d --build --wait ingest
 	$(STREAM) up -d --build stream
+	$(STREAM) up -d --build --no-deps --wait feed
 
+# Leaves feed running: it also belongs to `make up`.
 stream-down:
-	$(STREAM) stop stream ingest karapace kafka
+	$(STREAM) stop stream ingest karapace kafka redis
 
 # Logs of the streaming job: a progress line per query every minute.
 stream-logs:

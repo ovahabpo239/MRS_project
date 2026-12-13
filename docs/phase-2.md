@@ -26,7 +26,7 @@ flowchart LR
 | Event format | Avro, one topic `events.user.v1` with an `event_type` enum, keyed by `user_id` | Per-user ordering; schema evolution checked by the registry (`FULL_TRANSITIVE`: the streaming job keeps reading with the schema it started with, so old readers must handle new data too) |
 | Event ingest | New Python service `apps/ingest` (FastAPI, `confluent-kafka`) | Spec §5.1 allows Python before the Go stretch goal |
 | Stream processor | Spark Structured Streaming in a new `stream` container (data image, no Derby metastore) | Spec's stack; reuses the lake code. Writes by path so it never competes with batch jobs for the single Derby connection |
-| Duplicates and late events | `withWatermark(ingested_at, 10 min)` + `dropDuplicatesWithinWatermark(event_id)`; a Redis `SET NX` on the event id makes a replayed micro-batch a no-op | Spec §7.1: watermarks and idempotent upserts. The watermark is on server time: retries arrive close together, while an offline client's old `occurred_at` must not get its events dropped as late |
+| Duplicates and late events | `withWatermark(ingested_at, 10 min)` + `dropDuplicatesWithinWatermark(event_id)`; a Redis marker per event id, written in the same transaction as the features, makes a replayed micro-batch a no-op | Spec §7.1: watermarks and idempotent upserts. The watermark is on server time: retries arrive close together, while an offline client's old `occurred_at` must not get its events dropped as late |
 | Lake sink | `foreachBatch` append to `bronze/events`, partitioned by event date, with Delta's `txnAppId`/`txnVersion` | A batch retried after a crash is not written twice |
 | UI | A `/resonance` area of `apps/web`, signed-in users only | Reuses accounts and sessions. The browser never sends a user id: the server action takes it from the session |
 
@@ -51,16 +51,20 @@ or a plain consumer; Avro), with the memory budget below.
 ## Online features (Redis)
 
 Written by the streaming job, read by `feed`. The session gap is 30 minutes, the same as the gold
-`sessions` mart (`session_gap_minutes`), so online and offline sessions agree.
+`sessions` mart (`session_gap_minutes`). Times are epoch milliseconds.
 
 | Key | Contents |
 |---|---|
-| `feat:user:{id}` (hash) | `session_id`, `session_started_at`, `session_plays`, `session_skips`, `session_likes`, `last_event_at`, `last_track_id`, `updated_at`, `last_latency_ms` |
-| `feat:user:{id}:recent` (list) | The last 20 track ids played |
-| `feat:user:{id}:plays_1h` (sorted set) | Play timestamps, trimmed to the last hour |
+| `feat:user:{id}` (hash) | `session_id`, `session_started_at`, `session_plays`, `session_skips`, `session_likes`, `last_event_at`, `last_track_id`, `updated_at`, `last_latency_ms` (from ingest accepting the newest event to this write) |
+| `feat:recent:{id}` (list) | The last 20 track ids played, newest first |
+| `feat:plays_1h:{id}` (sorted set) | Event ids of plays, scored by time, trimmed to the last hour |
 | `seen:{event_id}` | Marker, 24 h TTL: a replayed event changes nothing |
 
-Late events (older than `last_event_at`) still go to the lake, but do not reopen a closed session online.
+- The state and the `seen` markers are written in one `MULTI/EXEC`, so a crash leaves both or neither.
+- Late events (older than `last_event_at`) still go to the lake. Online they count if they belong to
+  the current session, but they do not reopen a closed one.
+- An event's time is `occurred_at`, capped at `ingested_at`: a client clock that runs ahead would
+  otherwise make the events after it look late.
 
 ## Build order
 
@@ -69,7 +73,7 @@ Each step is one commit, and the stack runs after each one.
 1. **Kafka and the registry in compose** (profile `stream`): `kafka` (host :5021), `karapace` (:5022), and a one-shot `kafka-init` that creates `events.user.v1` (3 partitions, 7-day retention) and registers the schema. `make stream-up` / `stream-down`. Draft ADR-0008.
 2. **`apps/ingest`**: `POST /v1/events` (1–100 events, validated by pydantic, then serialized as Avro and produced with `acks=all` and idempotence on), `/healthz`, `/readyz` (broker and registry reachable), OTel like `feed`. Tests: validation and serialization against a mocked producer. CI workflow modelled on `feed.yml`. Host :5023.
 3. **Streaming job to the lake**: `python -m resonance_data stream-events`. It reads Kafka, strips the 5-byte registry header, then `from_avro`, the watermark and dedup, and appends to `bronze/events` every 5 s. Its checkpoint is `s3a://lake/checkpoints/events`. Add `spark-sql-kafka-0-10_2.13` and `spark-avro_2.13` (pyspark's version) to `packages.py`. Tests: parsing and dedup on a static DataFrame of encoded events.
-4. **Features in Redis, and the feed endpoint**: Redis feature updates in the same `foreachBatch`, as a pure function from a user's sorted events and current state to the new state, so it can be unit tested with `fakeredis`. `feed` gets `GET /v1/users/{id}/features` (404 when there are none) and a Redis check in `/readyz`. Re-export `openapi.json`.
+4. **Features in Redis, and the feed endpoint**: Redis feature updates in the same `foreachBatch`, as a pure function from a user's sorted events and current state to the new state, so it can be unit tested with `fakeredis`. `feed` gets `GET /v1/users/{id}/features` (404 when there are none) and, when `REDIS_URL` is set, a Redis check in `/readyz` (the cluster has no Redis yet, and `/readyz` is its readiness probe). Re-export `openapi.json`.
 5. **Catalog seed and the UI**: `make catalog-seed` copies about 500 FMA tracks (title, artist, genre, preview URL) from gold into Postgres `catalog.tracks`; the catalog service takes this table over later. In `apps/web`, the `/resonance` page lists the tracks with Play/Skip/Like, which go to ingest through a server action. A "Live features" panel polls the features through a web route every 2 s.
 6. **Exit-criterion check**: `make stream-e2e` sends 200 events through ingest and polls `feed` until each one shows up. It prints p50/p95/max and fails if max ≥ 60 s. Then record the numbers and the manual UI demo in `data/README.md`, update `docs/ports.md`, and tick Phase 2's first row in the spec.
 

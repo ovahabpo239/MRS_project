@@ -20,6 +20,9 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       OTEL_METRIC_EXPORT_INTERVAL: "5000"
       LOG_LEVEL: INFO
+      # Online features. Without `make stream-up` there is no Redis: /readyz and the features
+      # endpoint then answer 503, the rest works.
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       - otel-collector
     healthcheck:
@@ -165,11 +168,24 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
+  # Online features, written by `stream` and read by `feed` (docs/phase-2.md). The append-only file
+  # keeps them over a restart. noeviction: when full, writes fail and the stream retries, instead
+  # of features disappearing silently.
   redis:
-    profiles: [data]
+    profiles: [data, stream]
     image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction"]
     ports:
       - "5015:6379"
+    volumes:
+      - redis-data:/data
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
+    memswap_limit: ${REDIS_MEM_LIMIT:-256m}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # Event streaming (docs/phase-2.md, ADR-0008). Not started by `make up`; use `make stream-up`.
   # One KRaft node (broker and controller in one process): the same protocol as MSK, no ZooKeeper.
@@ -326,6 +342,7 @@ services:
       LAKE_BUCKET: lake
       KAFKA_BOOTSTRAP: kafka:9092
       SCHEMA_REGISTRY_URL: http://karapace:8081
+      REDIS_URL: redis://redis:6379/0
       # Small and steady: a few events per batch. Shuffle partitions also fix the number of dedup
       # state partitions in the checkpoint; 3 matches the topic.
       SPARK_DRIVER_MEMORY: ${STREAM_DRIVER_MEMORY:-1g}
@@ -474,3 +491,4 @@ volumes:
   tempo-data:
   grafana-data:
   postgres-data:
+  redis-data:

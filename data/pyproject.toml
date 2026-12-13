@@ -9,6 +9,7 @@ dependencies = [
   "dbt-core>=1.12,<1.13",
   "dbt-spark[session]>=1.11,<1.12",
   "boto3>=1.35",
+  "redis>=5.2",
 ]
 
 [build-system]
@@ -23,6 +24,7 @@ dev = [
   "pytest>=8.3",
   "ruff>=0.6",
   "mypy>=1.11",
+  "fakeredis>=2.26",
 ]
 
 [tool.ruff]
