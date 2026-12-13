@@ -1,7 +1,7 @@
-# Counterpart of the Azure Key Vault module. Secrets Manager has no vault resource: each secret is
-# its own resource under a name prefix. This module holds what is shared by them: a customer
-# managed KMS key and a read policy for that prefix, which External Secrets Operator gets through
-# Pod Identity later. Secrets themselves are re-seeded on every rebuild, never kept here.
+# Secrets Manager has no vault resource: each secret is its own resource under a name prefix. This
+# module holds what is shared by them: a customer managed KMS key and a read policy for that
+# prefix, which External Secrets Operator gets through Pod Identity later. Secrets themselves are
+# re-seeded on every rebuild, never kept here.
 
 terraform {
   required_version = ">= 1.15"

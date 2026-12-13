@@ -78,7 +78,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate" {
   }
 }
 
-# Same 7-day safety window as the soft delete on the Azure state account.
+# A 7-day safety window to recover an overwritten or deleted state.
 resource "aws_s3_bucket_lifecycle_configuration" "tfstate" {
   bucket = aws_s3_bucket.tfstate.id
 
@@ -171,8 +171,7 @@ resource "aws_iam_role_policy_attachment" "github_power_user" {
 }
 
 # The IAM that environments need, and no more: roles and policies named <project>-*, and only
-# with the permissions boundary attached. This is the AWS counterpart of the conditional
-# "RBAC Administrator" grant on Azure. The CI role has no boundary itself, so the boundary
+# with the permissions boundary attached. The CI role has no boundary itself, so the boundary
 # condition already stops it from editing its own permissions; the explicit deny covers the
 # actions that cannot carry that condition.
 data "aws_iam_policy_document" "github_iam" {

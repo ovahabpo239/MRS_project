@@ -15,7 +15,7 @@ local_state="$stack/terraform.tfstate"
 
 tf() { terraform -chdir="$stack" "$@"; }
 
-# Unlike Azure there is no data-plane role to wait for: the bucket accepts the caller at once.
+# There is no data-plane role to wait for: the bucket accepts the caller at once.
 migrate() {
   tf init -input=false -migrate-state -force-copy -backend-config="$backend"
   tf state list >/dev/null

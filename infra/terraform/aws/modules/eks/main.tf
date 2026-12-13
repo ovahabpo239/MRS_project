@@ -1,7 +1,7 @@
 # Small, disposable EKS cluster: one system node, an app node group that can idle at zero, IAM
 # access entries only (no aws-auth ConfigMap), and Pod Identity for workloads (spec 7.6).
 #
-# Two differences from AKS worth knowing: the control plane is never free (USD 0.10/h), and a
+# Two things worth knowing: the control plane is never free (USD 0.10/h), and a
 # managed node group does not autoscale on its own. Scaling the app group from zero needs Cluster
 # Autoscaler or Karpenter in the cluster, which belongs to platform/.
 
@@ -149,7 +149,7 @@ resource "aws_eks_cluster" "this" {
   depends_on = [aws_iam_role_policy_attachment.cluster]
 }
 
-# Whoever applies plus admin_principal_arns, the same model as the AKS RBAC Cluster Admin grant.
+# Whoever applies plus admin_principal_arns.
 resource "aws_eks_access_entry" "admin" {
   for_each = toset(var.admin_principal_arns)
 

@@ -1,15 +1,11 @@
 # infra
 
-Terraform for two clouds. **AWS is the main one** and is described here. Azure is kept as a
-second target with the same layout, see [README-azure.md](README-azure.md)
-([ADR-0004](../docs/adr/0004-aws-primary-azure-secondary.md)). Every `make cloud-*` target uses
-AWS unless you pass `CLOUD=azure`.
+Terraform for AWS, the only cloud ([ADR-0009](../docs/adr/0009-aws-only.md)).
 
 ```
 infra/
-  scripts/{aws,azure}/        bootstrap.sh, nuke.sh
+  scripts/aws/                bootstrap.sh, nuke.sh
   terraform/aws/              bootstrap/, envs/dev/, modules/{network,eks,secrets}, backend.hcl
-  terraform/azure/            bootstrap/, envs/dev/, modules/{network,aks,keyvault}, backend.hcl
 ```
 
 The cloud is torn down after every working iteration, so the code is split by lifetime
@@ -58,7 +54,7 @@ branch `main`), and optionally set:
 | Variable | Purpose |
 |---|---|
 | `AWS_ADMIN_PRINCIPAL_ARNS` | JSON list of IAM ARNs that keep cluster admin on CI-built environments, e.g. `["arn:aws:iam::<account>:user/<you>"]` (`aws sts get-caller-identity --query Arn --output text`) |
-| `CLOUD_KEEP_ALIVE` | `true` skips the nightly nuke (both clouds) |
+| `CLOUD_KEEP_ALIVE` | `true` skips the nightly nuke |
 | `INFRACOST_API_KEY` (secret) | Adds a cost estimate to PR plans |
 
 ## Every iteration

@@ -1,7 +1,8 @@
 # ADR-0004: AWS as the primary cloud, Azure kept as a second target
 
-- **Status:** accepted
+- **Status:** superseded by [ADR-0009](0009-aws-only.md)
 - **Date:** 2026-10-19
+- **Note:** ADR-0009 removes the Azure target. The AWS decisions below still hold.
 
 ## Context
 

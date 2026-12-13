@@ -20,7 +20,7 @@ variable "name" {
 }
 
 variable "cidr_block" {
-  description = "VPC address space. Differs from the Azure VNet (10.10.0.0/16) so the two can be peered later."
+  description = "VPC address space."
   type        = string
   default     = "10.20.0.0/16"
 }

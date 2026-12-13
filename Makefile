@@ -9,10 +9,8 @@
 	kind-up kind-down gitops-up k8s-ports platform-lint
 
 COMPOSE ?= docker compose
-CLOUD ?= aws
-TF_ROOT = infra/terraform/$(CLOUD)
 CLOUD_ENV ?= dev
-TF_ENV = terraform -chdir=$(TF_ROOT)/envs/$(CLOUD_ENV)
+TF_ENV = terraform -chdir=infra/terraform/aws/envs/$(CLOUD_ENV)
 
 up:
 	$(COMPOSE) up -d --build
@@ -227,8 +225,7 @@ stream-once: lake-up
 kafka:
 	$(STREAM) exec kafka sh -c 'cd /opt/kafka/bin && ./$(firstword $(ARGS)) --bootstrap-server localhost:9092 $(wordlist 2,$(words $(ARGS)),$(ARGS))'
 
-# Cloud (infra/terraform/$(CLOUD)). AWS by default and needs `aws configure`; CLOUD=azure needs
-# `az login`. See infra/README.md (AWS) and infra/README-azure.md for the layers.
+# Cloud (infra/terraform/aws). Needs `aws configure`. See infra/README.md for the layers.
 cloud-init:
 	$(TF_ENV) init -input=false -reconfigure -backend-config=../../backend.hcl
 
@@ -238,7 +235,7 @@ cloud-plan: cloud-init
 cloud-up: cloud-init
 	$(TF_ENV) apply
 
-# Runs the environment's own get_credentials output. Azure also needs kubelogin: `az aks install-cli`.
+# Runs the environment's own get_credentials output.
 cloud-creds: cloud-init
 	eval "$$($(TF_ENV) output -raw get_credentials)"
 

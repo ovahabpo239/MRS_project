@@ -5,7 +5,6 @@ include Makefile
 .PHONY: openapi web-up web-build lake-reset data-build data-smoke data-fma-rebuild data-mb-rebuild \
 	data-lb-rebuild data-rebuild data-vacuum cloud-bootstrap cloud-nuke cloud-lint kind-load-feed argocd-password
 
-CLOUDS := aws azure
 FEED_IMAGE := ghcr.io/ovahabpo239/resonance-feed
 
 # Regenerates the API snapshots the services' tests check against (apps/*/openapi.json).
@@ -74,22 +73,19 @@ data-vacuum: lake-up
 	$(DATA_RUN) data dbt run-operation vacuum_lake \
 		--args '{retain_hours: $(or $(RETAIN_HOURS),168), dry_run: $(if $(DRY_RUN),true,false)}'
 
-# Permanent layer: state storage, CI identity, budget. Run once per account or subscription.
+# Permanent layer: state storage, CI identity, budget. Run once per account.
 cloud-bootstrap:
-	infra/scripts/$(CLOUD)/bootstrap.sh
+	infra/scripts/aws/bootstrap.sh
 
 # Deletes every ephemeral resource and its state, even if Terraform lost track of it.
 cloud-nuke:
-	infra/scripts/$(CLOUD)/nuke.sh
+	infra/scripts/aws/nuke.sh
 	@printf "Delete all of the above? [y/N] "; read answer; \
-	if [ "$$answer" = y ]; then infra/scripts/$(CLOUD)/nuke.sh --yes; else echo "Nothing deleted."; fi
+	if [ "$$answer" = y ]; then infra/scripts/aws/nuke.sh --yes; else echo "Nothing deleted."; fi
 
-# Both clouds, whatever CLOUD is set to.
 cloud-lint:
-	terraform fmt -check -recursive infra/terraform
-	for cloud in $(CLOUDS); do \
-		(cd infra/terraform/$$cloud && tflint --init && tflint --recursive --config "$$(pwd)/.tflint.hcl") || exit 1; \
-	done
+	terraform fmt -check -recursive infra/terraform/aws
+	cd infra/terraform/aws && tflint --init && tflint --recursive --config "$$(pwd)/.tflint.hcl"
 
 # Builds the feed image locally and loads it into kind as :main, so the chart can be tried
 # before CI has pushed an image (or from a branch with REVISION=<branch>).

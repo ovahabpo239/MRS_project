@@ -2,8 +2,8 @@
 
 - **Status:** accepted
 - **Date:** 2026-10-11
-- **Note:** [ADR-0004](0004-aws-primary-azure-secondary.md) makes AWS the primary cloud. This
-  decision applies to both clouds.
+- **Note:** AWS has since replaced Azure as the cloud ([ADR-0004](0004-aws-primary-azure-secondary.md),
+  [ADR-0009](0009-aws-only.md)). This decision applies to AWS unchanged.
 
 ## Context
 
