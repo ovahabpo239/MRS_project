@@ -261,6 +261,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--once", action="store_true", help="process what is in the topic, then stop (backfill)"
     )
 
+    evs = sub.add_parser("events", help="the streamed user events, in batch").add_subparsers(
+        dest="step", required=True
+    )
+    evs.add_parser("silver", help="rebuild silver from all of bronze/events")
+    evs.add_parser("sample", help="write synthetic bronze/events, if there are none (CI, demos)")
+
     cat = sub.add_parser("catalog", help="the app's track catalog").add_subparsers(
         dest="step", required=True
     )
@@ -293,6 +299,19 @@ def musicbrainz(args: argparse.Namespace) -> int:
     return mb_bronze_step(args.batch)
 
 
+def user_events(args: argparse.Namespace) -> int:
+    # Imported here for the same reason as the streaming job in `main`.
+    from resonance_data.streaming import sample as events_sample
+    from resonance_data.streaming import silver as events_silver
+
+    if args.step == "sample":
+        written = events_sample.write_sample(get_spark("events-sample"))
+        print("wrote the sample to bronze/events" if written else "bronze/events exists, kept")
+        return 0
+    events_silver.run_silver(get_spark("events-silver", hive=True))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "smoke":
@@ -308,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
         from resonance_data.streaming import events
 
         return events.run(once=args.once)
+    if args.command == "events":
+        return user_events(args)
     if args.command == "catalog":
         return catalog.seed(args.limit)
     if args.step == "download":

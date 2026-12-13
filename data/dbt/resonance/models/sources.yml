@@ -103,3 +103,26 @@ sources:
             data_tests: [not_null]
           - name: recording_msid
             data_tests: [not_null]
+
+  - name: silver_events
+    description: >
+      User events of the app, deduplicated by `python -m resonance_data events silver` (Delta under
+      silver/events/, rebuilt from all of bronze/events, which the streaming job appends to).
+    schema: silver_events
+    tables:
+      - name: events
+        # No freshness: without users there are no events, so an old newest event is not a fault.
+        description: >
+          One row per event id, of every type and client. `event_at` is `occurred_at` capped at
+          `ingested_at`, the time the online features use.
+        columns:
+          - name: event_id
+            data_tests: [unique, not_null]
+          - name: event_type
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: [unknown, play, skip, like, search, chat_feedback]
+          - name: event_at
+            data_tests: [not_null]

@@ -3,7 +3,8 @@
 .PHONY: up down logs test lint fmt web-dev web-deps web-migrate web-lint web-test web-test-int \
 	lake-up lake-down data-dbt data-lint data-test data-fma-bronze data-fma-silver data-fma \
 	data-mb-bronze data-mb-silver data-mb data-lb-bronze data-lb-silver data-lb data-crosswalk \
-	data-ml data-freshness data-fma-gold data-mb-gold data-lb-gold airflow-up airflow-down airflow-test \
+	data-ml data-events-silver data-events-gold data-events data-freshness data-fma-gold \
+	data-mb-gold data-lb-gold airflow-up airflow-down airflow-test \
 	stream-up stream-down stream-logs stream-once stream-e2e catalog-seed kafka \
 	cloud-init cloud-plan cloud-up cloud-creds cloud-down \
 	kind-up kind-down gitops-up k8s-ports platform-lint
@@ -153,7 +154,7 @@ data-lb: data-lb-bronze data-lb-silver data-lb-gold
 
 # Marts that join several sources, built after the per-source ones (data-fma, data-mb, data-lb).
 # The per-source targets leave them out, so each source still builds on its own.
-CROSS_PATHS = path:models/marts/crosswalk path:models/marts/ml
+CROSS_PATHS = path:models/marts/crosswalk path:models/marts/ml path:models/marts/events
 CROSS_SOURCE = --exclude $(CROSS_PATHS)
 
 # FMA track -> MusicBrainz recording (needs data-fma and data-mb).
@@ -167,6 +168,18 @@ data-crosswalk: lake-up
 data-ml: lake-up
 	SPARK_MASTER='$(or $(SPARK_MASTER),local[2])' SPARK_SHUFFLE_PARTITIONS=$(or $(SPARK_SHUFFLE_PARTITIONS),256) \
 		$(DATA_RUN) data dbt build --select path:models/marts/ml $(DBT_VARS)
+
+# The app's events from bronze/events (the streaming job) into silver_events.events, one row per
+# event. Safe while the job runs. SOURCE=sample writes synthetic events if the lake has none.
+data-events-silver: lake-up
+	$(if $(filter sample,$(SOURCE)),$(DATA_RUN) data events sample)
+	$(DATA_RUN) data events silver
+
+# events_play, events_skip and events_like with their dbt tests (needs data-fma).
+data-events-gold: lake-up
+	$(DATA_RUN) data dbt build --select source:silver_events+ $(DBT_VARS)
+
+data-events: data-events-silver data-events-gold
 
 # How old the loaded MusicBrainz export and the newest ListenBrainz listen are (thresholds in
 # dbt/resonance/models/sources.yml). Fails when a source is past its error threshold.

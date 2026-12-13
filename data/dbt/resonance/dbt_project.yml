@@ -4,6 +4,11 @@ profile: resonance
 
 model-paths: ["models"]
 
+vars:
+  # Values of client.app that only test the pipeline; the events_* marts leave them out.
+  # e2e: `make stream-e2e`. smoke and live-check: events posted by hand.
+  test_client_apps: [e2e, smoke, live-check]
+
 models:
   resonance:
     +materialized: table
