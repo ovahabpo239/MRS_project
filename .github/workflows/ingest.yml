@@ -53,7 +53,10 @@ jobs:
         with:
           context: .
           file: apps/ingest/Dockerfile
-          build-args: GIT_SHA=${{ github.sha }}
+          # APT_REFRESH: current Debian security fixes on every run (see the Dockerfile).
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            APT_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
           load: true
           tags: resonance-ingest:scan
           cache-from: type=gha,scope=ingest

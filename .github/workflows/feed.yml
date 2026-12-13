@@ -65,7 +65,10 @@ jobs:
         with:
           context: .
           file: apps/feed/Dockerfile
-          build-args: GIT_SHA=${{ github.sha }}
+          # APT_REFRESH: current Debian security fixes on every run (see the Dockerfile).
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            APT_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
           load: true
           tags: ${{ env.IMAGE }}:scan
           cache-from: type=gha,scope=feed
@@ -83,14 +86,17 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Same build again, served from the cache, now with SBOM and provenance attestations.
+      # Same build again, served from the cache, now with SBOM and provenance attestations. The
+      # build-args must match the scanned build, or other layers than the scanned ones are pushed.
       - if: github.event_name == 'push'
         id: push
         uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/feed/Dockerfile
-          build-args: GIT_SHA=${{ github.sha }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            APT_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}

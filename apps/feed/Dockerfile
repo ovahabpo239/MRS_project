@@ -17,10 +17,12 @@ COPY apps/feed/src apps/feed/src
 RUN uv sync --frozen --no-dev --no-editable --package feed
 
 FROM python:3.12-slim AS runtime
-# zlib CVE-2026-76844 / CVE-2026-85091: the base image still ships the vulnerable build.
-# Drop this once python:3.12-slim is republished with zlib1g 1.3.1-1+deb13u1 or later.
+# Debian publishes security fixes days or weeks before python:3.12-slim is rebuilt with them, and
+# the CI scan fails on any fixable HIGH or CRITICAL finding. CI passes a new APT_REFRESH on every
+# run, because this layer would otherwise come from the cache with the old packages.
+ARG APT_REFRESH=""
 RUN apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade zlib1g \
+ && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
