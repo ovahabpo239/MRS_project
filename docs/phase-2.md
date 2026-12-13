@@ -2,6 +2,9 @@
 
 **Exit criterion of Phase 2** (spec §10): a click in the UI becomes an online feature in under 60 s.
 
+**Status:** slice 1 is built, and the criterion was met on 2026-12-13
+([measurements](../data/README.md#streaming-user-events)).
+
 This slice is the thinnest path that meets it end to end. The rest of Phase 2 (catalog and profile
 services, CDC, the simulator, Feast) follows as later slices, listed at the end.
 
@@ -74,7 +77,7 @@ Each step is one commit, and the stack runs after each one.
 2. **`apps/ingest`**: `POST /v1/events` (1–100 events, validated by pydantic, then serialized as Avro and produced with `acks=all` and idempotence on), `/healthz`, `/readyz` (broker and registry reachable), OTel like `feed`. Tests: validation and serialization against a mocked producer. CI workflow modelled on `feed.yml`. Host :5023.
 3. **Streaming job to the lake**: `python -m resonance_data stream-events`. It reads Kafka, strips the 5-byte registry header, then `from_avro`, the watermark and dedup, and appends to `bronze/events` every 5 s. Its checkpoint is `s3a://lake/checkpoints/events`. Add `spark-sql-kafka-0-10_2.13` and `spark-avro_2.13` (pyspark's version) to `packages.py`. Tests: parsing and dedup on a static DataFrame of encoded events.
 4. **Features in Redis, and the feed endpoint**: Redis feature updates in the same `foreachBatch`, as a pure function from a user's sorted events and current state to the new state, so it can be unit tested with `fakeredis`. `feed` gets `GET /v1/users/{id}/features` (404 when there are none) and, when `REDIS_URL` is set, a Redis check in `/readyz` (the cluster has no Redis yet, and `/readyz` is its readiness probe). Re-export `openapi.json`.
-5. **Catalog seed and the UI**: `make catalog-seed` copies about 500 FMA tracks (title, artist, genre, preview URL) from gold into Postgres `catalog.tracks`; the catalog service takes this table over later. In `apps/web`, the `/resonance` page lists the tracks with Play/Skip/Like, which go to ingest through a server action. A "Live features" panel polls the features through a web route every 2 s.
+5. **Catalog seed and the UI**: `make catalog-seed` copies about 500 FMA tracks (title, artist, genre, license, and the link to the track's FMA page: the dataset has no preview URL, so Play records an event but plays no audio yet) from gold into Postgres `catalog.tracks`; the catalog service takes this table over later. In `apps/web`, the `/resonance` page lists the tracks with Play/Skip/Like, which go to ingest through a server action. A "Live features" panel polls the features through a web route every 2 s.
 6. **Exit-criterion check**: `make stream-e2e` sends 200 events through ingest and polls `feed` until each one shows up. It prints p50/p95/max and fails if max ≥ 60 s. Then record the numbers and the manual UI demo in `data/README.md`, update `docs/ports.md`, and tick Phase 2's first row in the spec.
 
 ## Memory budget
