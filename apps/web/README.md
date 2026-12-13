@@ -73,6 +73,23 @@ or the unit tests under `tests/unit/`:
 Local mail is caught by Mailpit (<http://localhost:5017>). For production set `SMTP_*`,
 `MAIL_FROM` and an https `SITE_URL`.
 
+## Resonance
+
+`/resonance` (signed-in users) lists tracks with Play, Skip and Like, and a "Live features" panel.
+A click goes to the ingest API through a server action; seconds later the streaming job has turned
+it into an online feature, which the panel reads back from the feed API every 2 seconds
+([plan](../../docs/phase-2.md)). Play records a listen, it does not play audio yet.
+
+```bash
+make stream-up catalog-seed   # Kafka, ingest, the streaming job, Redis, feed; tracks in Postgres
+```
+
+- The user id comes from the session on the server, never from the browser: ingest and feed trust
+  the id they are given, so only this server may call them.
+- `INGEST_URL`, `FEED_URL` and `CATALOG_DATABASE_URL` are optional. Without them, or when a service
+  is down, the page says so and the rest of the site is not affected.
+- At most 120 events per user and minute.
+
 ## Architecture
 
 ```

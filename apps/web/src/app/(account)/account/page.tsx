@@ -1,6 +1,7 @@
 import { BadgeCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import { ButtonLink } from "@/components/ui/button";
 import { LogoutButton, requireUser } from "@/features/auth";
 
 export const metadata: Metadata = {
@@ -49,6 +50,15 @@ export default async function ProfilePage() {
           </Detail>
           <Detail label="Member since">{memberSince}</Detail>
         </dl>
+      </Section>
+
+      <Section title="Resonance">
+        <p className="text-on-surface-variant">
+          Play, skip and like tracks, and watch your live features change.
+        </p>
+        <ButtonLink href="/resonance" variant="outline">
+          Open Resonance
+        </ButtonLink>
       </Section>
 
       <Section title="Session">

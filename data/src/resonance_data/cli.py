@@ -5,6 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from resonance_data import catalog
 from resonance_data.fma import bronze, download, sample, silver
 from resonance_data.lake_s3 import LakeStore
 from resonance_data.listenbrainz import bronze as lb_bronze
@@ -259,6 +260,12 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument(
         "--once", action="store_true", help="process what is in the topic, then stop (backfill)"
     )
+
+    cat = sub.add_parser("catalog", help="the app's track catalog").add_subparsers(
+        dest="step", required=True
+    )
+    seed = cat.add_parser("seed", help="copy popular FMA tracks from gold to Postgres")
+    seed.add_argument("--limit", type=int, default=500, help="how many tracks (default 500)")
     return parser
 
 
@@ -301,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         from resonance_data.streaming import events
 
         return events.run(once=args.once)
+    if args.command == "catalog":
+        return catalog.seed(args.limit)
     if args.step == "download":
         return fma_download(args.source, args.sha1)
     if args.step == "sample":

@@ -50,6 +50,11 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       MAIL_FROM: "Alex Projects <no-reply@localhost>"
+      # The /resonance page. Without `make stream-up catalog-seed` it says it is unavailable.
+      INGEST_URL: http://ingest:8000
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+      FEED_URL: http://feed:8000
+      CATALOG_DATABASE_URL: postgres://resonance:resonance-local-only@postgres:5432/resonance
     depends_on:
       web-db:
         condition: service_healthy
@@ -167,6 +172,11 @@ services:
       - "5014:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resonance -d resonance"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # Online features, written by `stream` and read by `feed` (docs/phase-2.md). The append-only file
   # keeps them over a restart. noeviction: when full, writes fail and the stream retries, instead
